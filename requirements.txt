@@ -1,3 +1,7 @@
 httpx>=0.27
 streamlit>=1.40
 pyyaml>=6.0
+# CML Standard runtimes ship numpy 1.26.x in system site-packages; pyarrow
+# (pulled by streamlit) needs >=2.0. Force the upgrade so it shadows the
+# runtime copy (user site precedes system site-packages on sys.path).
+numpy>=2.0
