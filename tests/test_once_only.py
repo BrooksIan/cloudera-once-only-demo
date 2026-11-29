@@ -390,3 +390,10 @@ def test_start_register_load_launches_workflow(tmp_path, monkeypatch):
     assert calls[0][0] == "once-only-register-loader"
     assert calls[0][1]["jwt"] == "token-abc"
     assert calls[0][1]["database"] == "nsia_registers"
+
+
+def test_agent_base_url_adds_missing_scheme(monkeypatch):
+    from once_only import agent
+
+    monkeypatch.setenv("MISTRAL_BASE_URL", "api.example.com")
+    assert agent._base_url() == "https://api.example.com"
