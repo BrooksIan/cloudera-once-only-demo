@@ -224,6 +224,47 @@ prove the governance contract still holds.
 
 ---
 
+## Pattern 12 — Iceberg via an Exposed SQL Gateway (the only direct path)
+
+Mistral has **no native Iceberg integration** — no catalog connector, no
+storage-level access (S3/ADLS/Ozone credentials never leave Cloudera), and no
+route into private networks. The only way Mistral-side code (workflows, agent
+tools running remotely) reaches Iceberg is through an HTTPS SQL gateway —
+typically HiveServer2 on `*.cloudera.site` — authenticated with a scoped,
+short-lived token (CDW JWT).
+
+```mermaid
+flowchart LR
+    subgraph MAA["Mistral Cloud (externally hosted)"]
+        WF["Workflow / remote tool code"]
+    end
+    subgraph CDP["Cloudera Data Platform"]
+        HS2["HiveServer2<br/>HTTPS + JWT"]
+        RANGER["Ranger policies"]
+        ICE["Iceberg tables"]
+    end
+    WF -->|"SQL over HTTP transport"| HS2 --> RANGER --> ICE
+```
+
+**Use when:** a Mistral workflow must read or seed governed tables and the
+HS2 endpoint is (or can safely be) internet-reachable with token auth.
+
+**Rules:**
+- Access is table-level through Hive, never file-level through storage.
+- Tokens are scoped and short-lived; a JWT in workflow input is readable
+  execution metadata (see Pattern 3's security note).
+- Ranger policies apply on every query — the gateway, not the caller,
+  decides what the workflow sees.
+- Anything sensitive or privately networked stays behind CML: the governed
+  tool layer (Pattern 1) does the data access inside the workspace, and
+  Mistral only orchestrates.
+
+**Framing for demos:** this is the compliant story, not a limitation —
+Mistral reaches Iceberg only through the gateway Cloudera controls, so
+governance (authn, authz, audit) never leaves the platform.
+
+---
+
 ## Selection guide
 
 | Situation | Pattern |
@@ -239,9 +280,10 @@ prove the governance contract still holds.
 | Multiple agent clients, one enforcement point | 9 |
 | Registers stay current automatically | 10 |
 | Prove governance didn't drift | 11 |
+| Mistral-side code needs Iceberg data | 12 (or keep access in CML via 1) |
 
-Patterns compose: the once-only demo uses 1 + 2 + 3 + 4 + 5 + 8 (implemented)
-and targets 9 + 10 + 11.
+Patterns compose: the once-only demo uses 1 + 2 + 3 + 4 + 5 + 8 + 12
+(implemented) and targets 9 + 10 + 11.
 
 ## Cross-cutting rules
 
@@ -253,3 +295,6 @@ and targets 9 + 10 + 11.
    short-lived tokens in workflow input; rotate-and-revoke with env refresh.
 4. **Debug once, encode forever.** Every deployment failure gets a regression
    test and, where general, a line in the relevant skill.
+5. **No data-layer access from Mistral.** Mistral-side code reaches CDP data
+   only through token-authenticated HTTPS gateways (Pattern 12); storage
+   credentials and private networks stay in the Cloudera platform.
