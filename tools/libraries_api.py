@@ -28,7 +28,11 @@ class LibraryApiError(RuntimeError):
 
 
 def base_url() -> str:
-    return os.environ["MISTRAL_BASE_URL"].rstrip("/")
+    url = os.environ["MISTRAL_BASE_URL"].strip().rstrip("/")
+    if not url.startswith(("http://", "https://")):
+        # AMP install often drops the scheme; default to HTTPS.
+        url = f"https://{url}"
+    return url
 
 
 def headers() -> dict[str, str]:

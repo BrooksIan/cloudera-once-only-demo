@@ -69,3 +69,9 @@ def test_wait_for_execution_stops_on_terminal_status(monkeypatch):
     result = workflows_api.wait_for_execution("exec-1", timeout_s=10, poll_s=0)
     assert result["status"] == "COMPLETED"
     assert result["result"] == "done"
+
+
+def test_base_url_adds_missing_scheme(monkeypatch):
+    _set_env(monkeypatch)
+    monkeypatch.setenv("MISTRAL_BASE_URL", "api.example.com")
+    assert workflows_api.base_url() == "https://api.example.com"
