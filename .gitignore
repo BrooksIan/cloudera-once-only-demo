@@ -1,11 +1,5 @@
-.DS_Store
-.env
-!.env.example
 .venv/
-venv/
 __pycache__/
 *.pyc
-*.egg-info/
-.ruff_cache/
-.pytest_cache/
-outputs/
+outputs/step1-install.log
+.env
