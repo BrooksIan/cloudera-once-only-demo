@@ -18,6 +18,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 
 import libraries_api as api  # noqa: E402
+import workflows_api  # noqa: E402
 from once_only import agent, audit, registry, tools_core  # noqa: E402
 
 RUNBOOK = REPO_ROOT / "docs" / "demo-runbook.md"
@@ -91,6 +92,44 @@ with tabs[0]:
         env_path.write_text("\n".join(f"{k}={v}" for k, v in sorted(existing.items())) + "\n")
         st.success(f"Saved {len(edits)} entries to .env - reloading...")
         st.rerun()
+
+    st.subheader("Phase 2 registers (Mistral workflow loader)")
+    st.caption(
+        "Launches the once-only-register-loader workflow, which creates the "
+        "nsia_registers Iceberg tables and seeds the NSIA rows on HiveServer2. "
+        "Idempotent. Note: the CDW JWT travels in the workflow input - prefer a "
+        "short-lived token."
+    )
+    jdbc = os.environ.get("ONCE_ONLY_HS2_JDBC_URL", "")
+    jwt = (os.environ.get("ONCE_ONLY_HS2_JWT") or os.environ.get("ONCE_ONLY_HS2_PASSWORD") or "").strip()
+    reg_db = os.environ.get("ONCE_ONLY_HS2_DATABASE", "nsia_registers")
+    if not jdbc:
+        st.info("Set ONCE_ONLY_HS2_JDBC_URL (Environment table above) to enable provisioning.")
+    elif not jwt:
+        st.info("Set ONCE_ONLY_HS2_JWT to enable provisioning.")
+    else:
+        if st.button("Load register data (launch workflow)"):
+            try:
+                execution = workflows_api.execute_workflow(
+                    "once-only-register-loader",
+                    {"jdbc_url": jdbc, "jwt": jwt, "database": reg_db},
+                )
+                st.session_state["loader_execution"] = execution
+                st.success(f"Workflow launched: execution {execution.get('execution_id')}")
+            except Exception as error:  # noqa: BLE001
+                st.error(f"Workflow launch failed: {str(error)[:300]}")
+        execution_state = st.session_state.get("loader_execution")
+        if execution_state:
+            execution_id = execution_state.get("execution_id")
+            st.markdown(f"Execution: `{execution_id}` - status: **{execution_state.get('status', '?')}**")
+            if st.button("Check status"):
+                try:
+                    st.session_state["loader_execution"] = workflows_api.get_execution(execution_id)
+                    st.rerun()
+                except Exception as error:  # noqa: BLE001
+                    st.error(f"Status check failed: {str(error)[:300]}")
+            if st.button("Show result JSON"):
+                st.json(execution_state)
 
 with tabs[1]:
     st.subheader(f"Library: {DEMO_LIBRARY}")

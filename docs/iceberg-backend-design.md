@@ -77,7 +77,17 @@ Seed rows mirror the NSIA fixtures exactly (Marta Keller,
 `NSIA-CS-2026-0512` / case file `NSIA-HS-2026-0417`), including the
 deliberately stale residency row (`as_of_date = 2025-11-30`, address
 `Kalkstraat 14, Velthorst`) so the discrepancy beat stays deterministic.
-Seed DDL/INSERTs ship with the demo deployment script.
+Two provisioning paths, both idempotent and equivalent:
+
+1. **Mistral workflow (default, launchable from the console)** —
+   `mistral-workflow/once_only_register_loader.py`, deployed as the
+   `once-only-register-loader` workflow. The console Environment tab has a
+   launch button (`tools/workflows_api.py` triggers
+   `POST /v1/workflows/once-only-register-loader/execute` and polls the
+   execution). The CDW JWT travels in the workflow input - use a
+   short-lived token.
+2. **Direct script** — `tools/provision_iceberg.py`, run in a CML session
+   with the SQL backend env vars; bootstraps impyla itself.
 
 ## Ranger policy mapping (scope registry -> platform)
 

@@ -155,6 +155,9 @@ library (Phase 1) or Iceberg registers through HiveServer2 with JWT auth
 | `fixtures/` | Synthetic NSIA demo environment (7 documents with deliberate tensions) |
 | `tools/once_only/` | Governed tool layer: registry, tools, audit, agent loop |
 | `tools/libraries_api.py` | Minimal Mistral Libraries API client |
+| `tools/workflows_api.py` | Minimal Mistral Workflows API client (trigger + poll) |
+| `tools/provision_iceberg.py` | Direct Iceberg provisioning script (workflow-free fallback) |
+| `mistral-workflow/` | `once-only-register-loader` Mistral workflow source (loads register data into Iceberg, launched from the console) |
 | `tests/` | Deterministic tests for the enforcement core (no network) |
 | `docs/` | Demo runbook, architecture diagram |
 | `assets/` | Cover image |
