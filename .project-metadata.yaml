@@ -64,6 +64,20 @@ environment_variables:
       Agent Ops & Metrics URL; every audit event is POSTed there as JSON in
       addition to the local JSONL spool.
     required: false
+  ONCE_ONLY_AUTO_REGISTER:
+    default: "1"
+    description: >-
+      When 1 (default), the demo console registers the once-only-register-loader
+      Mistral workflow app at launch if it is not already registered (installs
+      the Mistral CLI on demand and runs `mistral apps deploy --from-disk`).
+      Set to 0 to disable launch-time registration.
+    required: false
+  ONCE_ONLY_WORKFLOW_DEPLOYMENT:
+    default: ""
+    description: >-
+      Override the Mistral deployment name checked/created for the workflow
+      app (default: once-only-register-loader-worker).
+    required: false
 
 runtimes:
   - editor: JupyterLab

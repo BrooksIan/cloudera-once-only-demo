@@ -397,3 +397,36 @@ def test_agent_base_url_adds_missing_scheme(monkeypatch):
 
     monkeypatch.setenv("MISTRAL_BASE_URL", "api.example.com")
     assert agent._base_url() == "https://api.example.com"
+
+
+def test_registrar_status_maps_http_states(monkeypatch):
+    import httpx as httpx_mod
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+    import workflow_registrar
+
+    monkeypatch.delenv("ONCE_ONLY_WORKFLOW_DEPLOYMENT", raising=False)
+    monkeypatch.setenv("MISTRAL_BASE_URL", "https://api.example.com")
+    monkeypatch.setenv("MISTRAL_API_KEY", "key-123")
+
+    class FakeResponse:
+        def __init__(self, code):
+            self.status_code = code
+            self.text = ""
+
+    for code, expected in ((200, "registered"), (404, "not-registered"), (401, "unauthorized")):
+        monkeypatch.setattr(
+            httpx_mod, "get", lambda url, headers=None, timeout=None, code=code: FakeResponse(code)
+        )
+        assert workflow_registrar.registration_status()["state"] == expected
+
+
+def test_auto_register_disabled_by_env(monkeypatch):
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+    import workflow_registrar
+
+    monkeypatch.setenv("ONCE_ONLY_AUTO_REGISTER", "0")
+    monkeypatch.setenv("MISTRAL_API_KEY", "key")
+    before = workflow_registrar.current_state()["phase"]
+    workflow_registrar.auto_register_if_needed()
+    assert workflow_registrar.current_state()["phase"] == before

@@ -4,3 +4,9 @@ __pycache__/
 outputs/step1-install.log
 .env
 .model_deps/
+
+# Mistral workflow app build artifacts
+mistral-workflow/node_modules/
+mistral-workflow/.venv/
+mistral-workflow/apps/worker/.venv/
+mistral-workflow/.nx/

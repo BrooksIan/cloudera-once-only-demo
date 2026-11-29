@@ -66,6 +66,7 @@ EU member states must implement the once-only technical system under the Single 
 1. In CML, create a project from this git repo.
 2. At install, fill the prompted environment variables: `MISTRAL_BASE_URL` and `MISTRAL_API_KEY` (required), `MISTRAL_MODEL`, `DEMO_LIBRARY_NAME` (optional; defaults to `Once-Only Demo`).
 3. The AMP runs: dependency install → connectivity check + idempotent fixture upload → Streamlit demo console on the application port.
+4. At console startup the `once-only-register-loader` Mistral workflow app registers automatically if it is not already deployed (the console installs the Mistral CLI on demand and runs `mistral apps deploy --from-disk`; registration takes a few minutes and its progress is shown on the Environment tab). Set `ONCE_ONLY_AUTO_REGISTER=0` to disable and register manually: `cd mistral-workflow && mistral apps deploy`.
 
 ### Run locally
 
@@ -168,7 +169,7 @@ workflow, which writes the register seed data back into Iceberg over HiveServer2
 | `tools/libraries_api.py` | Minimal Mistral Libraries API client |
 | `tools/workflows_api.py` | Minimal Mistral Workflows API client (trigger + poll) |
 | `tools/provision_iceberg.py` | Direct Iceberg provisioning script (workflow-free fallback) |
-| `mistral-workflow/` | `once-only-register-loader` Mistral workflow source (loads register data into Iceberg, launched from the console) |
+| `mistral-workflow/` | `once-only-register-loader` Mistral workflow app (canonical `mistral.json` + worker module; registered at AMP launch by the console's auto-registrar, or manually with `mistral apps deploy`) |
 | `tests/` | Deterministic tests for the enforcement core (no network) |
 | `docs/` | Demo runbook, architecture diagram, CML + Mistral patterns |
 | `assets/` | Cover image |

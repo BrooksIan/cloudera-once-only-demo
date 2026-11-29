@@ -19,7 +19,11 @@ sys.path.insert(0, str(REPO_ROOT / "tools"))
 
 import libraries_api as api  # noqa: E402
 import workflows_api  # noqa: E402
+import workflow_registrar  # noqa: E402
 from once_only import agent, audit, registry, tools_core  # noqa: E402
+
+# Register the Mistral workflow app at launch (background thread, idempotent).
+workflow_registrar.auto_register_if_needed()
 
 RUNBOOK = REPO_ROOT / "docs" / "demo-runbook.md"
 
@@ -130,6 +134,26 @@ with tabs[0]:
                     st.error(f"Status check failed: {str(error)[:300]}")
             if st.button("Show result JSON"):
                 st.json(execution_state)
+
+    st.subheader("Mistral workflow registration")
+    reg_status = workflow_registrar.registration_status()
+    state = workflow_registrar.current_state()
+    phase = state.get("phase", "idle")
+    if reg_status["state"] == "registered":
+        st.success(f"Workflow app '{workflow_registrar.WORKFLOW_NAME}' is registered and executable.")
+    elif phase in ("starting", "bootstrapping-cli", "deploying"):
+        st.info(f"Registration in progress ({phase}). The workflow becomes executable when the deployment is live - typically a few minutes.")
+    elif phase == "failed":
+        st.error(f"Automatic registration failed: {state.get('error', 'see log')}")
+    else:
+        st.warning(f"Workflow not registered: {reg_status['detail']}")
+    if reg_status["state"] != "registered" and phase not in ("starting", "bootstrapping-cli", "deploying"):
+        if st.button("Register workflow now (mistral apps deploy --from-disk)"):
+            workflow_registrar.auto_register_if_needed(force=True)
+            st.rerun()
+    if workflow_registrar.LOG_PATH.is_file():
+        with st.expander("Registration log (outputs/workflow_registration.log)"):
+            st.code(workflow_registrar.LOG_PATH.read_text()[-3000:] or "(empty)")
 
 with tabs[1]:
     st.subheader(f"Library: {DEMO_LIBRARY}")
