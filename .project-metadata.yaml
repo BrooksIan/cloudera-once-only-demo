@@ -34,12 +34,10 @@ environment_variables:
     required: false
 
 runtimes:
-  - editor: Workbench
-    kernel: Python 3.12
-    edition: Standard
-    # Addon strings are case-sensitive and must match the runtime selector UI
-    # exactly (e.g. 'Spark 3.5.1 - CDP 7.3.1 - CDE 2.4.0'); adjust per workspace.
-    addons: ['Spark 3.5']
+  - editor: JupyterLab
+    kernel: Python 3.14
+    edition: Hardened
+    version: "2026.08.3-b4"
 
 tasks:
   - type: run_session
