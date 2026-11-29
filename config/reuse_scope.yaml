@@ -1,0 +1,35 @@
+# Once-Only Field Reuse Scope Registry
+#
+# The authoritative machine-readable scope for once-only data reuse.
+# Enforced by tools/once_only/registry.py; described legally by the
+# Mandate Addendum (fixtures/Demo-Fixture-NSIA-Mandate-Addendum-Once-Only.md).
+# Every audit event records the version below.
+
+version: "2026.1"
+
+programs:
+  childcare-subsidy-2026:
+    description: Childcare Subsidy, 2026 cycle (case NSIA-CS-2026-0512)
+    purpose_tag: childcare-subsidy-application
+    allowed_fields:
+      household_composition:
+        register: case-file
+        source_doc: Demo-Fixture-NSIA-Case-File-HS-2026-0417.md
+      income_net_monthly:
+        register: payroll
+        source_doc: Demo-Fixture-NSIA-Register-Payroll.md
+      children:
+        register: child-benefit
+        source_doc: Demo-Fixture-NSIA-Register-ChildBenefit.md
+      registered_since:
+        register: residency
+        source_doc: Demo-Fixture-NSIA-Register-Residency.md
+      address_current:
+        register: residency
+        source_doc: Demo-Fixture-NSIA-Register-Residency.md
+    # Explicitly denied domains, for the refusal beat and defense in depth.
+    denied_domains:
+      - health
+      - banking
+      - tax-debt
+      - criminal-record

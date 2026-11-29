@@ -1,0 +1,78 @@
+# Once-Only Principle Demo — Architecture
+
+## Phase 1 — Library-backed registers (this repo)
+
+The demo runs entirely inside a Cloudera AI workspace. The Mistral model only
+proposes tool calls; every data access, refusal, and audit record is produced by
+deterministic tool code.
+
+```mermaid
+flowchart LR
+    subgraph CML["Cloudera AI Workspace (CML Workbench AMP)"]
+        UI["Streamlit Demo Console<br/>(agent chat, tool events, audit viewer)"]
+        AGENT["Agent Loop<br/>tools/once_only/agent.py"]
+        TOOLS["Governed Tool Layer<br/>tools/once_only/tools_core.py"]
+        REG["Scope Registry<br/>config/reuse_scope.yaml (v2026.1)"]
+        AUDIT["Append-only Audit Trail<br/>outputs/audit.jsonl"]
+        BACKEND["LibraryBackend<br/>Phase 1"]
+    end
+
+    subgraph MAA["Cloudera Applied AI"]
+        LLM["Mistral model<br/>(mistral-medium-latest)"]
+        LIB["Mistral Library: Once-Only Demo<br/>7 NSIA fixture documents"]
+    end
+
+    UI --> AGENT
+    AGENT -->|tool-call loop| LLM
+    AGENT --> TOOLS
+    TOOLS --> REG
+    TOOLS --> AUDIT
+    TOOLS --> BACKEND
+    BACKEND -->|text_content| LIB
+```
+
+### Data flow per demo beat
+
+1. **Legacy form** — the agent reads the 21-field legacy form fixture; nothing
+   leaves the library.
+2. **Scoped pre-fill** — the model calls `get_register_fields`; the registry
+   allows exactly five fields; the backend reads them from the register
+   documents; every value returns with source register and as-of date.
+3. **Stale register** — the model calls `check_discrepancy`; the residency
+   register is 90+ days stale against the demo date, so the discrepancy is
+   deterministic, not model-judged.
+4. **One real ask** — `request_missing_document` requests only the childcare
+   enrollment record (absent from the child-benefit register).
+5. **Typed refusal** — any request for health/banking/tax-debt/criminal-record
+   domains returns a `TypedRefusal` from the tool layer and is logged with
+   outcome `denied`.
+6. **Audit trail** — every tool call was already written as a purpose-tagged
+   JSONL event; the console displays it.
+
+## Phase 2 — Cloudera-native backends (design)
+
+Same tool interface; only the backend file changes.
+
+```mermaid
+flowchart LR
+    subgraph CAS["Cloudera Agent Studio (workflow host)"]
+        WF["Once-only workflow<br/>same tool schemas"]
+    end
+
+    subgraph PLATFORM["Cloudera Data Platform"]
+        ICE["Apache Iceberg<br/>register tables"]
+        RANGER["Apache Ranger<br/>field-level policies"]
+        NIFI["Cloudera DataFlow (NiFi)<br/>register sync from source systems"]
+        OPS["Agent Ops & Metrics<br/>audit sink"]
+    end
+
+    WF --> TOOLS2["Governed Tool Layer<br/>(unchanged interface)"]
+    TOOLS2 --> RANGER --> ICE
+    TOOLS2 --> OPS
+    NIFI -->|register refresh| ICE
+    AUD2["audit.py (schema unchanged)"] -.-> OPS
+```
+
+Enforcement stays outside the model in both phases: the scope registry maps
+1:1 to Ranger field-level policies, and the JSONL audit schema maps 1:1 to the
+Agent Ops event model.

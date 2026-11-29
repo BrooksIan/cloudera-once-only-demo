@@ -1,0 +1,152 @@
+"""Once-Only Demo Console - Streamlit application (CML AMP application).
+
+Tabs:
+- Environment: deployment connectivity and configuration check
+- Library: register documents and indexing status
+- Scope registry: what the agent may and may not retrieve (the enforcement core)
+- Agent console: live once-only agent with tool events and audit trail
+- Runbook: demo beats and SE notes
+"""
+
+import os
+import sys
+from pathlib import Path
+
+import streamlit as st
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT / "tools"))
+
+import libraries_api as api  # noqa: E402
+from once_only import agent, audit, registry, tools_core  # noqa: E402
+
+RUNBOOK = REPO_ROOT / "docs" / "demo-runbook.md"
+
+st.set_page_config(page_title="Once-Only Demo", page_icon=None, layout="wide")
+st.title("Once-Only Principle - Governed Agent Demo")
+st.caption("The agent reasons, the policy decides, the platform proves it.")
+
+
+def _load_env_fallback() -> None:
+    if not os.environ.get("MISTRAL_API_KEY") and (REPO_ROOT / ".env").is_file():
+        for line in (REPO_ROOT / ".env").read_text().splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                key, _, value = line.partition("=")
+                os.environ.setdefault(key.strip(), value.strip())
+
+
+_load_env_fallback()
+
+DEMO_LIBRARY = os.environ.get("DEMO_LIBRARY_NAME") or "Public Sector Use Cases"
+MODEL = os.environ.get("MISTRAL_MODEL") or "mistral-medium-latest"
+CONFIGURED = bool(os.environ.get("MISTRAL_BASE_URL")) and bool(os.environ.get("MISTRAL_API_KEY"))
+
+tabs = st.tabs(["Environment", "Library", "Scope registry", "Agent console", "Runbook"])
+
+with tabs[0]:
+    st.subheader("Deployment connectivity")
+    st.table({
+        "MISTRAL_BASE_URL": os.environ.get("MISTRAL_BASE_URL", "MISSING"),
+        "MISTRAL_API_KEY": "configured" if os.environ.get("MISTRAL_API_KEY") else "MISSING",
+        "MISTRAL_MODEL": MODEL,
+        "DEMO_LIBRARY_NAME": DEMO_LIBRARY,
+    })
+    if CONFIGURED:
+        try:
+            st.success(f"Connectivity OK - {len(api.list_libraries())} libraries visible to this key.")
+        except Exception as error:  # noqa: BLE001
+            st.error(f"Cannot reach the deployment: {str(error)[:300]}")
+    else:
+        st.warning("Set MISTRAL_BASE_URL and MISTRAL_API_KEY (AMP install or repo .env).")
+
+with tabs[1]:
+    st.subheader(f"Library: {DEMO_LIBRARY}")
+    if CONFIGURED:
+        try:
+            library = api.find_library_by_name(DEMO_LIBRARY)
+            if library is None:
+                st.info("Library not found - run the 'Upload kit to library' install session.")
+            else:
+                for doc in api.list_documents(library["id"]):
+                    status = doc.get("processing_status", "?")
+                    color = "green" if status == "Completed" else "orange"
+                    st.markdown(f"- **{doc.get('name')}** - :{color}[{status}]")
+        except Exception as error:  # noqa: BLE001
+            st.error(f"Library listing failed: {str(error)[:300]}")
+    else:
+        st.info("Configure the deployment to inspect the library.")
+
+with tabs[2]:
+    st.subheader("Once-only field reuse scope")
+    summary = registry.scope_summary("childcare-subsidy-2026")
+    st.markdown(f"Registry version **{summary['registry_version']}** - purpose tag `{summary['purpose_tag']}`")
+    col1, col2 = st.columns(2)
+    with col1:
+        st.markdown("**Allowed fields** (pre-fillable from registers)")
+        for f in summary["allowed"]:
+            decision = registry.is_allowed("childcare-subsidy-2026", f)
+            st.markdown(f"- `{f}` from *{decision.source.register}*")
+    with col2:
+        st.markdown("**Denied domains** (typed refusal, logged)")
+        for domain in summary["denied_domains"]:
+            st.markdown(f"- `{domain}*`")
+    st.info("These decisions are enforced in tool code (tools/once_only/registry.py), not in the prompt. The model can ask; only the registry decides.")
+
+with tabs[3]:
+    st.subheader("Once-only agent")
+    if not CONFIGURED:
+        st.warning("Configure MISTRAL_BASE_URL and MISTRAL_API_KEY to enable the agent.")
+    else:
+        backend = None
+        try:
+            library = api.find_library_by_name(DEMO_LIBRARY)
+            if library:
+                backend = tools_core.LibraryBackend(library["id"])
+        except Exception as error:  # noqa: BLE001
+            st.error(f"Backend init failed: {str(error)[:200]}")
+
+        if "chat" not in st.session_state:
+            st.session_state.chat = []
+
+        for message in st.session_state.chat:
+            with st.chat_message(message["role"]):
+                st.markdown(message["content"])
+                if message.get("tool_events"):
+                    with st.expander("Tool events (enforcement + audit)"):
+                        for event in message["tool_events"]:
+                            st.json(event)
+
+        if prompt := st.chat_input("Citizen or officer utterance (e.g. 'Pre-fill my childcare subsidy application')"):
+            st.session_state.chat.append({"role": "user", "content": prompt})
+            with st.chat_message("user"):
+                st.markdown(prompt)
+            with st.chat_message("assistant"):
+                with st.spinner("Agent running with governed tools..."):
+                    try:
+                        history = [m for m in st.session_state.get("_history", [])]
+                        outcome = agent.run_agent(prompt, backend, history=history)
+                        st.markdown(outcome["final"] or "(no content returned)")
+                        if outcome["tool_events"]:
+                            with st.expander("Tool events (enforcement + audit)"):
+                                for event in outcome["tool_events"]:
+                                    st.json(event)
+                        st.session_state.chat.append({
+                            "role": "assistant", "content": outcome["final"],
+                            "tool_events": outcome["tool_events"],
+                        })
+                        st.session_state["_history"] = outcome["messages"]
+                    except Exception as error:  # noqa: BLE001
+                        st.error(f"Agent run failed: {str(error)[:300]}")
+        if st.button("Reset conversation and audit trail"):
+            st.session_state.chat = []
+            st.session_state["_history"] = []
+            audit.reset()
+            st.rerun()
+
+with tabs[4]:
+    st.subheader("Demo runbook")
+    if RUNBOOK.is_file():
+        st.markdown(RUNBOOK.read_text())
+    else:
+        st.info("docs/demo-runbook.md not found.")

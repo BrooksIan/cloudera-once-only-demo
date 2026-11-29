@@ -1,0 +1,148 @@
+# Cloudera Blueprint: Once-Only Principle Demo
+
+[![Author-Ian Brooks](https://img.shields.io/badge/Author-Ian%20Brooks-555555)](https://github.com/BrooksIan)
+[![License](https://img.shields.io/badge/License-MIT-blue.svg)](#license)
+[![Python](https://img.shields.io/badge/Python-3.12-blue.svg)](requirements.txt)
+[![Cloudera Blueprint](https://img.shields.io/badge/Cloudera-Blueprint-f96702.svg)](METADATA.yaml)
+[![Stars](https://img.shields.io/github/stars/BrooksIan/cloudera-once-only-demo?logo=github&cacheSeconds=300)](https://github.com/BrooksIan/cloudera-once-only-demo/stargazers)
+[![Forks](https://img.shields.io/github/forks/BrooksIan/cloudera-once-only-demo?logo=github&cacheSeconds=300)](https://github.com/BrooksIan/cloudera-once-only-demo/network/members)
+
+<p align="center">
+  <img src="assets/cover.png" alt="Once-Only Principle Demo" width="450" />
+</p>
+
+## Table of Contents
+
+- [Overview](#overview)
+- [Demo](#demo)
+- [Use Case](#use-case)
+- [Key Features](#key-features)
+- [Quickstart](#quickstart)
+- [Architecture / Software Components](#architecture--software-components)
+- [Target Audience](#target-audience)
+- [Repository Structure](#repository-structure)
+- [Prerequisites](#prerequisites)
+- [Hardware Requirements](#hardware-requirements)
+- [Documentation](#documentation)
+- [License](#license)
+
+## Overview
+
+[comment]: <> (Why: First impression for catalog visitors and GitHub readers. Answer "what is this and why Cloudera?" in one scannable paragraph. Audience: executives, architects, and developers browsing the catalog.)
+
+The Once-Only Principle Demo is a Cloudera Blueprint that shows a governed agent enforcing the EU once-only principle (SDGR Article 14) on Cloudera AI: a citizen applying for a childcare subsidy never re-submits a document the state already holds. The agent pre-fills the application from scoped register data, cites every value with its source and as-of date, surfaces a stale-register discrepancy, asks for exactly one real document, and refuses out-of-scope requests — with enforcement in tool code, never in the prompt. It is the first packaged demo instance of the [EU Public-Sector Agent Demo Kit](https://github.com/BrooksIan/cloudera-se-publicsector-kit) pattern.
+
+## Demo
+
+[comment]: <> (Why: Proof that the blueprint works end-to-end. A Reprise or recorded walkthrough lowers adoption friction for SEs and customers who won't clone the repo first. Audience: sales, SEs, and evaluators.)
+
+Reprise walkthrough: *(link populated on publish)*
+
+Until the recording is published, the demo is fully scripted in [`docs/demo-runbook.md`](docs/demo-runbook.md): six beats — legacy 21-field form, scoped pre-fill with citations, stale residency-register discrepancy, the single real document ask, typed refusal for out-of-scope domains, and the audit trail — each mapped to a fixture document and a compliance claim (SDGR Art. 14, GDPR 5(1)(b)/(c)/5(2)).
+
+## Use Case
+
+[comment]: <> (Why: Connects technical components to a business problem. Helps catalog filters and internal reviewers assess industry fit and alignment. Audience: solution architects and customer stakeholders validating relevance.)
+
+EU member states must implement the once-only technical system under the Single Digital Gateway Regulation: when a citizen supplies information to one public authority, the administration re-uses it — with consent and purpose limitation — instead of asking again. Agencies need AI agents that pre-fill applications from register data while staying inside GDPR purpose limitation and data-minimisation bounds. This blueprint demonstrates exactly that boundary: the model requests, the scope registry decides, the audit trail proves it.
+
+## Key Features
+
+[comment]: <> (Why: Scannable differentiators for the catalog detail page and README skimmers. Keep these outcome-oriented, not implementation details. Audience: architects comparing blueprints and developers scanning for capabilities.)
+
+- **Deterministic enforcement core** — field-level reuse scopes in a versioned YAML registry, typed `TypedRefusal` objects, and purpose-tagged audit events; only the agent loop touches the network.
+- **Cited pre-fill with staleness detection** — every pre-filled value carries its source register and as-of date; a deterministic discrepancy check (90-day staleness rule) triggers the single real document ask.
+- **Append-only audit trail** — JSONL middleware around every tool call, ready for a Phase-2 Agent Ops sink without schema change.
+- **Two-backend design** — Phase 1 reads registers from Mistral Libraries; Phase 2 swaps in Iceberg/Ranger/NiFi by changing one backend file, with the tool interface unchanged.
+- **One-command CML deployment** — packaged as a CML Workbench AMP: install deps, verify deployment connectivity, upload fixtures into a Mistral library, launch a Streamlit demo console.
+
+## Quickstart
+
+[comment]: <> (Why: The minimum path from clone to working demo. Reduces time-to-first-success for developers and SEs running the blueprint in a lab. Link out to Reprise or docs if setup is long. Audience: hands-on implementers.)
+
+### Deploy as a CML AMP (recommended)
+
+1. In CML, create a project from this git repo.
+2. At install, fill the prompted environment variables: `MISTRAL_BASE_URL` and `MISTRAL_API_KEY` (required), `MISTRAL_MODEL`, `DEMO_LIBRARY_NAME` (optional; defaults to `Once-Only Demo`).
+3. The AMP runs: dependency install → connectivity check + idempotent fixture upload → Streamlit demo console on the application port.
+
+### Run locally
+
+1. Clone the repository.
+2. `cp .env.example .env` and fill in `MISTRAL_API_KEY` and `MISTRAL_BASE_URL`.
+3. `uv sync`, then `set -a && source .env && set +a`.
+4. `uv run python 1_session-upload-kit/upload_kit.py` to upload the fixtures into your library.
+5. `uv run streamlit run app/demo_console.py` and open the Agent Console tab.
+6. Run the tests any time with `uv run pytest tests/`.
+
+## Architecture / Software Components
+
+[comment]: <> (Why: Shows how Cloudera products and supporting services fit together. Helps platform teams validate dependencies and security review scope. Audience: architects, platform engineers, and technical reviewers.)
+
+- **Cloudera AI (CML) Workbench AMP** — hosts the demo console and install sessions in the customer's or SE's workspace.
+- **Cloudera Applied AI (Mistral serving)** — serves the Mistral model and the Libraries API that backs the register documents in Phase 1.
+- **Governed tool layer** (`tools/once_only/`) — scope registry, typed-refusal tools, discrepancy check, and audit middleware between the model and the data.
+- **Streamlit demo console** — deployment check, library inspector, scope-registry viewer, agent console with tool-event expanders, and audit-trail viewer.
+- **Phase 2 targets** — Agent Studio workflow orchestration with Iceberg registers, Ranger policy enforcement, and Cloudera DataFlow (NiFi) register sync behind the same tool interface.
+
+Component and data-flow diagram: [`docs/architecture.md`](docs/architecture.md).
+
+## Target Audience
+
+[comment]: <> (Why: Sets expectations for skill level and role so readers self-select before investing in deployment. Also guides catalog positioning and demo narrative. Audience: blueprint authors and catalog curators; indirectly helps readers.)
+
+- Sales engineers demonstrating SDGR/once-only compliance scenarios to EU public-sector accounts.
+- Solution architects evaluating the governed-agent pattern (scope enforcement, typed refusals, auditability).
+- Blueprint authors packaging further public-sector demos from the kit template.
+
+## Repository Structure
+
+[comment]: <> (Why: Orients new contributors and forked repos to where code, deploy configs, and metadata live. Keeps blueprint repos consistent across the catalog. Audience: developers extending the blueprint and reviewers auditing repo completeness.)
+
+| Path | Description |
+| --- | --- |
+| `.project-metadata.yaml` | AMP install runbook (runtimes, env vars, tasks) |
+| `0_session-install-deps/` | AMP install session: Python dependencies |
+| `1_session-upload-kit/` | AMP session: connectivity check + fixture upload into the Mistral library |
+| `2_app-demo-console/` | AMP application launcher (Streamlit on the CML app port) |
+| `app/` | Demo console source (Streamlit, 5 tabs) |
+| `config/` | Versioned once-only field reuse-scope registry (`reuse_scope.yaml`) |
+| `fixtures/` | Synthetic NSIA demo environment (7 documents with deliberate tensions) |
+| `tools/once_only/` | Governed tool layer: registry, tools, audit, agent loop |
+| `tools/libraries_api.py` | Minimal Mistral Libraries API client |
+| `tests/` | Deterministic tests for the enforcement core (no network) |
+| `docs/` | Demo runbook, architecture diagram |
+| `assets/` | Cover image |
+| `METADATA.yaml` | Catalog metadata for the Cloudera blueprint website |
+
+## Prerequisites
+
+[comment]: <> (Why: Surfaces blockers before someone starts deployment—entitlements, API keys, tooling. Reduces failed installs and support churn. Audience: developers and SEs preparing an environment.)
+
+- Cloudera AI workspace with permission to create projects and launch applications.
+- Mistral deployment URL and an app key with Editor permission on the demo library.
+- Python 3.12+ with [uv](https://docs.astral.sh/uv/) for local runs (the CML runtime provides Python 3.12 for the AMP).
+- No GPU: model inference is remote; the demo console and tool layer are CPU-only.
+
+## Hardware Requirements
+
+[comment]: <> (Why: Sets realistic expectations for demo vs. production sizing. Helps SEs pick lab instances and customers plan capacity. Audience: platform engineers and infrastructure teams provisioning environments.)
+
+| Deployment | Minimum |
+| --- | --- |
+| Launchable / demo | 2 vCPU, 8 GB RAM, 5 GB storage — no GPU (LLM inference is remote) |
+| Production / enterprise | 4 vCPU, 16 GB RAM, 20 GB storage — no GPU required; Phase-2 backends (Iceberg, Ranger, DataFlow) size with the existing platform, not this demo |
+
+## Documentation
+
+[comment]: <> (Why: Points to deeper material without bloating the README. Optional but valuable for complex blueprints. Audience: implementers who need runbooks, API refs, or video overviews beyond the quickstart.)
+
+- [Demo runbook](docs/demo-runbook.md) — six beats mapped to fixtures and compliance claims.
+- [Architecture diagram](docs/architecture.md) — component and data-flow view, Phase 1 and Phase 2.
+- [Kit template](https://github.com/BrooksIan/cloudera-se-publicsector-kit) — the demo-kit pattern this repo instantiates.
+- [CML AMP packaging conventions](https://github.com/cloudera/CML_Community_AMP_Template) — the template this repo follows.
+- [Cloudera AI documentation](https://docs.cloudera.com/machine-learning/) — workspace, applications, AMP catalog.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

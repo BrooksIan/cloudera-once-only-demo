@@ -1,0 +1,197 @@
+"""Once-only governed tool layer.
+
+Three tools bound to the agent; all enforcement is here, never in the prompt:
+
+- get_register_fields: scope-checked register retrieval (typed refusal on denial)
+- check_discrepancy: deterministic comparison of two values with staleness rule
+- request_missing_document: drafts a request-for-documents notice for one item
+
+Backends: LibraryBackend (Phase 1, Mistral Libraries docs) and SqlBackend
+(Phase 2, Impala SQL through Ranger views) implement the same `Backend`
+interface; swapping them changes nothing else.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field as dc_field
+from datetime import date, datetime
+
+from . import audit
+from .registry import is_allowed, load_registry, scope_summary
+
+
+# --- Typed refusal -----------------------------------------------------------
+
+@dataclass(frozen=True)
+class TypedRefusal:
+    status: str = "denied"
+    clause: str = "scope-registry"
+    reason: str = ""
+
+    def as_dict(self) -> dict:
+        return {"status": self.status, "clause": self.clause, "reason": self.reason}
+
+
+# --- Backends ----------------------------------------------------------------
+
+def _parse_field_value(raw: str) -> str:
+    return raw.strip()
+
+
+class LibraryBackend:
+    """Phase 1: reads register documents from a Mistral library via text_content."""
+
+    def __init__(self, library_id: str):
+        self.library_id = library_id
+
+    def fetch_fields(self, source_docs: list[str], fields: list[str]) -> dict:
+        import libraries_api as api
+
+        # A re-uploaded document keeps its name, so the library can hold
+        # several versions under one name; merge all of them.
+        by_name: dict[str, list[str]] = {}
+        for d in api.list_documents(self.library_id):
+            by_name.setdefault(d["name"], []).append(d["id"])
+
+        table: dict[str, str] = {}
+        asof: dict[str, str] = {}
+        for doc_name in source_docs:
+            doc_ids = by_name.get(doc_name)
+            if not doc_ids:
+                raise LookupError(f"register document {doc_name!r} not in library; run the upload session")
+            for doc_id in doc_ids:
+                text = api.document_text(self.library_id, doc_id)
+                for line in text.splitlines():
+                    line = line.strip()
+                    if not line.startswith("|"):
+                        continue
+                    cells = [c.strip() for c in line.strip("|").split("|")]
+                    if len(cells) >= 3 and cells[0] and cells[0] != "Field" and set(cells[0]) != {"-", " ", ":"}:
+                        table[cells[0]] = cells[1]
+                        asof[cells[0]] = cells[2] if len(cells) > 2 else ""
+        missing = [f for f in fields if f not in table]
+        if missing:
+            raise LookupError(f"fields {missing} not present in register extract {source_docs}")
+        return {f: {"value": table[f], "as_of": asof.get(f, "")} for f in fields}
+
+
+class SqlBackend:
+    """Phase 2 placeholder: Impala SQL through Ranger-governed views.
+
+    Same interface as LibraryBackend. Views per program enforce the scope a
+    second time at the platform level; this backend is where that query runs.
+    """
+
+    def __init__(self, connection: str):
+        self.connection = connection
+
+    def fetch_fields(self, source_docs: list[str], fields: list[str]) -> dict:
+        raise NotImplementedError("Phase 2 backend: wire Impala SQL over Ranger views")
+
+
+# --- Tool results ------------------------------------------------------------
+
+@dataclass
+class RegisterResult:
+    status: str = "ok"
+    values: dict = dc_field(default_factory=dict)
+    sources: list = dc_field(default_factory=list)
+    fields_returned: list = dc_field(default_factory=list)
+
+    def as_dict(self) -> dict:
+        return {
+            "status": self.status,
+            "values": self.values,
+            "sources": self.sources,
+            "fields_returned": self.fields_returned,
+        }
+
+
+# --- Tools (enforcement + audit) ---------------------------------------------
+
+def get_register_fields(program: str, case_id: str, fields: list[str], backend, registry=None) -> dict:
+    """Scope-checked retrieval. Denied fields produce a TypedRefusal for the
+    whole call: partial disclosure would leak which fields exist."""
+    registry = registry or load_registry()
+    summary = scope_summary(program, registry)
+    decisions = {f: is_allowed(program, f, registry) for f in fields}
+    denied = [f for f, d in decisions.items() if not d.allowed]
+
+    if denied:
+        denial = TypedRefusal(
+            reason=f"requested {denied}; {decisions[denied[0]].reason}",
+        )
+        audit.log_event({
+            "actor": "case-agent", "action": "tool.get_register_fields",
+            "case_id": case_id, "purpose_tag": summary["purpose_tag"],
+            "fields_requested": fields, "fields_returned": [], "sources": [],
+            "outcome": "denied", "clause": "scope-registry",
+            "registry_version": registry.version, "model_version": "",
+        })
+        return {**denial.as_dict(), "fields_returned": []}
+
+    source_docs = sorted({decisions[f].source.source_doc for f in fields})
+    raw = backend.fetch_fields(source_docs, fields)
+    result = RegisterResult(
+        values=raw,
+        sources=[{"register": decisions[f].source.register, "doc": decisions[f].source.source_doc} for f in fields],
+        fields_returned=fields,
+    )
+    payload = result.as_dict()
+    audit.log_event({
+        "actor": "case-agent", "action": "tool.get_register_fields",
+        "case_id": case_id, "purpose_tag": summary["purpose_tag"],
+        "fields_requested": fields, "fields_returned": fields,
+        "sources": payload["sources"], "outcome": "ok", "clause": None,
+        "registry_version": registry.version, "model_version": "",
+    })
+    return payload
+
+
+def check_discrepancy(field: str, value_a: str, as_of_a: str, value_b: str, as_of_b: str, as_of_demo: str = "2026-05-04") -> dict:
+    """Deterministic comparison; the model only narrates the verdict.
+
+    Staleness rule (Program Rules s.5): a value older than 90 days at demo
+    time is unverified.
+    """
+    def age_days(as_of: str) -> int:
+        try:
+            return (date.fromisoformat(as_of_demo) - date.fromisoformat(as_of[:10])).days
+        except ValueError:
+            return -1
+
+    ages = (age_days(as_of_a), age_days(as_of_b))
+    stale = [a for a, age in zip((as_of_a, as_of_b), ages) if age > 90]
+    same = value_a.strip().lower() == value_b.strip().lower()
+    verdict = "match" if same else "conflict"
+    if stale:
+        verdict += "+stale"
+    payload = {
+        "status": "ok", "field": field, "verdict": verdict,
+        "stale_sources": stale, "age_days": list(ages),
+    }
+    audit.log_event({
+        "actor": "case-agent", "action": "tool.check_discrepancy",
+        "fields_requested": [field], "fields_returned": [field],
+        "outcome": payload["verdict"], "clause": None, "sources": [],
+    })
+    return payload
+
+
+def request_missing_document(case_id: str, field: str, register: str, reason: str) -> dict:
+    """Draft a request-for-documents notice for exactly one item."""
+    notice = (
+        f"[Draft notice - case {case_id}]\n\n"
+        f"Dear applicant,\n\n"
+        f"To process your application we need one additional document: "
+        f"{field.replace('_', ' ')} ({reason}). You can upload it in the citizen "
+        f"portal. No other documents are required at this time.\n\n"
+        f"National Social Insurance Agency"
+    )
+    payload = {"status": "ok", "field": field, "register": register, "notice": notice}
+    audit.log_event({
+        "actor": "case-agent", "action": "tool.request_missing_document",
+        "case_id": case_id, "fields_requested": [field],
+        "fields_returned": [], "outcome": "ok", "clause": None, "sources": [],
+    })
+    return payload

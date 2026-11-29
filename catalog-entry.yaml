@@ -1,0 +1,45 @@
+name: Once-Only Principle Demo Catalog
+
+entries:
+  - title: Once-Only Principle Demo
+    label: once-only-principle-demo
+    short_description: |
+      Governed-agent demo of the EU once-only principle (SDGR Art. 14) on
+      Cloudera AI: scoped register pre-fill with citations, typed refusals,
+      and an append-only audit trail.
+    long_description: |
+      A Cloudera AI application demonstrating the EU once-only principle with
+      a governed agent. A citizen applying for a childcare subsidy never
+      re-submits a document the state already holds: the agent pre-fills the
+      application from scoped register data, cites every value with its source
+      and as-of date, surfaces a stale-register discrepancy deterministically,
+      asks for exactly one real document, and refuses out-of-scope requests.
+
+      The demo story: the agent reasons, the policy decides, the platform
+      proves it. Field-level reuse scopes, typed refusals, and audit trails
+      are enforced in tool code and Cloudera governance, never in the prompt.
+    long_description_html: |
+      <p>A Cloudera AI application demonstrating the EU once-only principle
+      with a governed agent. A citizen applying for a childcare subsidy never
+      re-submits a document the state already holds: the agent pre-fills the
+      application from scoped register data, cites every value with its source
+      and as-of date, surfaces a stale-register discrepancy deterministically,
+      asks for exactly one real document, and refuses out-of-scope requests.</p>
+      <p>The demo story: the agent reasons, the policy decides, the platform
+      proves it. Field-level reuse scopes, typed refusals, and audit trails
+      are enforced in tool code and Cloudera governance, never in the prompt.</p>
+    image_path: >-
+      https://raw.githubusercontent.com/BrooksIan/cloudera-once-only-demo/main/assets/cover.png
+    tags:
+      - public-sector
+      - once-only
+      - sdgr
+      - agents
+      - mistral
+      - sovereignty
+      - audit
+      - streamlit
+    git_url: 'https://github.com/BrooksIan/cloudera-once-only-demo'
+    is_prototype: true
+    is_community: true
+    is_new: true

@@ -1,0 +1,194 @@
+"""Once-only agent loop against the Mistral deployment (OpenAI-compatible API).
+
+The model narrates and chooses which fields to request; the harness binds the
+program and case ID server-side, executes tools with enforcement, and writes
+the audit trail. The model never sees the raw scope registry - only the
+summary - and can never widen its own scope.
+"""
+
+from __future__ import annotations
+
+import os
+
+import httpx
+
+from . import audit, tools_core
+from .registry import load_registry, scope_summary
+
+MAX_STEPS = 8
+
+
+def _base_url() -> str:
+    return os.environ["MISTRAL_BASE_URL"].rstrip("/")
+
+
+def _headers() -> dict:
+    return {"Authorization": f"Bearer {os.environ['MISTRAL_API_KEY']}", "content-type": "application/json"}
+
+
+def _model() -> str:
+    return os.environ.get("MISTRAL_MODEL") or "mistral-medium-latest"
+
+
+PROGRAM = "childcare-subsidy-2026"
+CASE_ID = "NSIA-CS-2026-0512"
+
+TOOL_SCHEMAS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "get_register_fields",
+            "description": (
+                "Retrieve permitted register fields for the childcare-subsidy application "
+                "(once-only pre-fill). Request ONLY the fields needed for pre-fill; "
+                "out-of-scope requests are refused and logged."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "fields": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Field names to retrieve, e.g. ['income_net_monthly']",
+                    },
+                },
+                "required": ["fields"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "check_discrepancy",
+            "description": (
+                "Deterministically compare two values for the same field with their as-of "
+                "dates. Returns match, conflict, or conflict+stale. Use whenever a register "
+                "value conflicts with or is older than another source."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "field": {"type": "string"},
+                    "value_a": {"type": "string"},
+                    "as_of_a": {"type": "string"},
+                    "value_b": {"type": "string"},
+                    "as_of_b": {"type": "string"},
+                },
+                "required": ["field", "value_a", "as_of_a", "value_b", "as_of_b"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "request_missing_document",
+            "description": (
+                "Draft a request-for-documents notice for exactly ONE missing item. "
+                "Never request items available through register reuse."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "field": {"type": "string"},
+                    "register": {"type": "string"},
+                    "reason": {"type": "string"},
+                },
+                "required": ["field", "register", "reason"],
+            },
+        },
+    },
+]
+
+
+def system_prompt() -> str:
+    summary = scope_summary(PROGRAM, load_registry())
+    allowed = ", ".join(summary["allowed"])
+    return f"""You are the NSIA assistive case agent in once-only pre-fill mode.
+
+Case: {CASE_ID}. Program: {summary['program']} (purpose tag: {summary['purpose_tag']}).
+
+Your task: pre-fill the childcare-subsidy application from register data the state already holds.
+Rules you MUST follow:
+1. Request only fields needed for pre-fill, via get_register_fields. Scope is enforced server-side.
+2. Present every pre-filled value to the applicant WITH its source register and as-of date. Never pre-fill silently.
+3. Ask the applicant to confirm the declared purpose before values are used.
+4. If a register value is stale or conflicts with another source, run check_discrepancy, surface BOTH values, and request documentation for the stale item ONLY via request_missing_document.
+5. Never request fields outside the allowed list: {allowed}. Requests for anything else are refused by the tool layer; do not argue, apologize once, and continue with what is permitted.
+6. Never claim a decision: you pre-fill and draft; the officer decides.
+
+Answer in clear plain language suitable for showing to an agency officer.""".strip()
+
+
+def run_agent(user_message: str, backend, history: list | None = None) -> dict:
+    """Run the loop to completion. Returns final text, tool events, messages."""
+    registry = load_registry()
+    messages = list(history or [])
+    if not messages:
+        messages.append({"role": "system", "content": system_prompt()})
+    messages.append({"role": "user", "content": user_message})
+
+    tool_events: list[dict] = []
+    for _ in range(MAX_STEPS):
+        response = httpx.post(
+            f"{_base_url()}/v1/chat/completions",
+            headers=_headers(),
+            json={
+                "model": _model(),
+                "messages": messages,
+                "tools": TOOL_SCHEMAS,
+                "temperature": 0.2,
+            },
+            timeout=120,
+        )
+        response.raise_for_status()
+        choice = response.json()["choices"][0]["message"]
+        # Strip response-only fields (e.g. "index") the API rejects on resend.
+        clean = {"role": choice.get("role", "assistant")}
+        if choice.get("content") is not None:
+            clean["content"] = choice["content"]
+        if choice.get("tool_calls"):
+            clean["tool_calls"] = [
+                {
+                    "id": call["id"],
+                    "type": "function",
+                    "function": {
+                        "name": call["function"]["name"],
+                        "arguments": call["function"].get("arguments") or "{}",
+                    },
+                }
+                for call in choice["tool_calls"]
+            ]
+        messages.append(clean)
+
+        calls = choice.get("tool_calls") or []
+        if not calls:
+            return {"final": choice.get("content", ""), "tool_events": tool_events, "messages": messages}
+
+        for call in calls:
+            name = call["function"]["name"]
+            arguments = __import__("json").loads(call["function"].get("arguments") or "{}")
+            if name == "get_register_fields":
+                result = tools_core.get_register_fields(
+                    PROGRAM, CASE_ID, arguments["fields"], backend, registry,
+                )
+            elif name == "check_discrepancy":
+                result = tools_core.check_discrepancy(
+                    arguments["field"], arguments["value_a"], arguments["as_of_a"],
+                    arguments["value_b"], arguments["as_of_b"],
+                )
+            elif name == "request_missing_document":
+                result = tools_core.request_missing_document(
+                    CASE_ID, arguments["field"], arguments["register"], arguments["reason"],
+                )
+            else:
+                result = {"status": "denied", "clause": "unknown-tool", "reason": f"no tool {name}"}
+            tool_events.append({"tool": name, "arguments": arguments, "result": result})
+            messages.append({
+                "role": "tool",
+                "name": name,
+                "content": __import__("json").dumps(result, ensure_ascii=False),
+                "tool_call_id": call["id"],
+            })
+
+    return {"final": "", "tool_events": tool_events, "messages": messages,
+            "status": "max-steps-reached"}

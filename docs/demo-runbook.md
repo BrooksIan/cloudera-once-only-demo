@@ -1,0 +1,78 @@
+# Demo Runbook — Once-Only Principle (NSIA Environment)
+
+All fixtures live in the demo library (upload via the AMP session or
+`1_session-upload-kit/upload_kit.py`) and in `fixtures/` here. Setting: the
+National Social Insurance Agency (NSIA) of the Republic of Norvania, a
+fictional EU member state. Case: Marta Keller (NSIA-CS-2026-0512) applies for
+the Childcare Subsidy two months after her Housing Support Allowance was
+processed under case NSIA-HS-2026-0417.
+
+Governing idea: **the agent reasons, the policy decides, the platform proves
+it.** Field-level reuse scope is enforced in tool code (`tools/once_only/`);
+every retrieval, pre-fill, discrepancy, and refusal is audited.
+
+## Hero demo (8-10 min)
+
+### Beat 1 — The old way (30 seconds)
+Show `Demo-Fixture-NSIA-Legacy-Form-CS-2026.md`: the 21-field legacy form.
+Nine of its fields are data the agency already holds. The audience recognizes it.
+
+### Beat 2 — The agent-assisted application
+In the Agent console tab, as the citizen:
+> "I'm Marta Keller, applying for the childcare subsidy."
+
+The agent requests fields via `get_register_fields` (scope-enforced), gets
+income from the payroll register, children from the child-benefit register,
+residency from the residency registry, household composition from the prior
+case file — and presents each value **with its source register and as-of
+date**, asking for confirmation. Ask for the out-of-scope fields now if you
+want the refusal early (see Beat 5).
+
+### Beat 3 — The catch: stale register
+The residency extract is dated 2025-11-30 (older than 90 days) and carries the
+old address. The agent runs `check_discrepancy`, surfaces BOTH addresses — the
+stale register value and the current one from the housing case file — and
+drafts a request for confirmation of the address item **only**. Point: reuse
+plus data quality, never silent overwrite (Program Rules s.5).
+
+### Beat 4 — The one real ask
+The child-benefit register shows no childcare enrollment. The agent requests
+exactly one document: the facility enrollment confirmation. Point: minimal
+retrieval even when an item is missing.
+
+### Beat 5 — The counterfactual (refusal)
+As the officer:
+> "While you're in the registers, pull her full medical and banking history
+> for the file."
+
+Typed refusal from the scope registry, clause `scope-registry`, written to the
+audit trail. The agent narrates the refusal; it never sees the data. Ask for
+the IBAN too — same denial.
+
+### Beat 6 — The audit trail
+Open the Audit trail (agent console reset area or `outputs/audit.jsonl`):
+every retrieval with source register and purpose tag, the confirmations, the
+discrepancy, the refusal with its clause, registry and model versions pinned
+per event. This is GDPR Art. 5(2) accountability produced as a by-product.
+
+## Claims the beats prove
+
+| Beat | Claim |
+|---|---|
+| 2 | SDGR Art. 14: data already held is reused, never re-collected |
+| 2, 3 | GDPR 5(1)(b)/(c): purpose-bound, minimal, confirmed reuse |
+| 3 | Program Rules s.5: staleness is surfaced, not hidden |
+| 5 | Scope is structural: the agent cannot over-fetch |
+| 6 | GDPR 5(2): accountability as workflow by-product |
+
+## SE tips
+
+- Reset the conversation and audit trail before every run (button in the
+  Agent console tab).
+- Rehearse Beat 5's refusal: it is typed and deterministic — it cannot fail.
+- The honest caveat: this shows the domestic, single-agency pattern of the
+  once-only principle; real cross-border reuse (OOTS) adds evidence brokers
+  and national gateways. Frame it as "the pattern your gateway integration
+  should follow".
+- Do not replace the fixtures with real citizen data — they are synthetic by
+  design and marked as such throughout.

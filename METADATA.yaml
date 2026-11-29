@@ -1,0 +1,57 @@
+# Cloudera Blueprint catalog metadata
+# Populate fields used by the master blueprint website and internal catalog.
+
+# --- Identity ---
+name: "Once-Only Principle Demo"
+slug: "once-only-principle-demo"                 # URL-safe repo / catalog identifier
+description: "Governed-agent demo of the EU once-only principle (SDGR Art. 14) on Cloudera AI: scoped register pre-fill with citations, typed refusals, append-only audit trail, Streamlit demo console as a CML AMP."
+reprise_link: ""                                 # Public reprise link - fill in on publish
+
+# --- Classification (website filters) ---
+catalog_classification:                          # Options: Enterprise Blueprint | Research | Launchable (AMP) | Developer Example
+  - Launchable (AMP)
+  - Developer Example
+launchable: true                                 # true | false
+lifecycle_status: Active                         # e.g., Active | Deprecated
+
+# --- Industry & alignment ---
+industry: Public Sector                          # e.g., General | Telecom | Financial Services | Healthcare & Life Sciences | Retail | Public Sector
+industry_alignment: "Vertical"                   # Horizontal | Vertical
+target_vertical: "EU Public Sector"              # Optional finer-grained vertical
+
+# --- Tags (website search & browse) ---
+tags:
+  - public-sector
+  - once-only
+  - sdgr
+  - gdpr
+  - agents
+  - mistral
+  - sovereignty
+  - audit
+  - demo
+  - streamlit
+
+# --- Relationships ---
+product_mapping:                                 # Cloudera products used
+  - Cloudera AI
+  - Cloudera Applied AI
+  - Cloudera AI Inference
+model_dependencies:                              # Models served via the Applied AI deployment
+  - mistral-medium                               # Model ID served by the deployment; configurable via MISTRAL_MODEL
+
+# --- Provenance ---
+publisher: cloudera                              # cloudera | partner-name
+source: Internal                                 # Internal | Partner | NVIDIA Adaptation | Customer
+
+# --- Repository & assets ---
+public_github_link: "https://github.com/BrooksIan/cloudera-once-only-demo"
+#private_github_link: ""                         # If applicable, original repo during development
+
+# --- Ownership ---
+maintainer_name: "Ian Brooks"                    # Fill in with responsible maintainer before publishing
+
+# --- Dates ---
+date_created: "2026-11-29"
+date_updated: "2026-11-29"
+published_date: ""                               # Published date / last modified - fill in on publish

@@ -1,0 +1,71 @@
+name: Once-Only Principle Demo
+description: >-
+  Governed-agent demonstration of the EU once-only principle on Cloudera AI:
+  field-level reuse scopes enforced in tool code, typed refusals, audit
+  trail, and a Streamlit demo console on a synthetic NSIA environment.
+author: Cloudera
+specification_version: 1.0
+prototype_version: 1.0
+date: "2026-11-28"
+
+environment_variables:
+  MISTRAL_BASE_URL:
+    default: ""
+    description: >-
+      Base URL of the Mistral deployment, e.g.
+      https://api.mistral.cloudera-applied-ai.com (no trailing slash).
+    required: true
+  MISTRAL_API_KEY:
+    default: ""
+    description: >-
+      Mistral app key with Editor permission on the demo library. Stored as a
+      project environment variable; never committed to the repo.
+    required: true
+  MISTRAL_MODEL:
+    default: "mistral-medium-latest"
+    description: >-
+      Model ID served by your deployment, used by the once-only agent.
+    required: false
+  DEMO_LIBRARY_NAME:
+    default: "Once-Only Demo"
+    description: >-
+      Library the install session uploads the once-only fixtures into.
+      Created if it does not exist.
+    required: false
+
+runtimes:
+  - editor: Workbench
+    kernel: Python 3.12
+    edition: Standard
+
+tasks:
+  - type: run_session
+    name: Install dependencies
+    script: 0_session-install-deps/install_dependencies.py
+    kernel: python3
+    cpu: 2
+    memory: 8
+    short_summary: Install Python dependencies for the demo.
+
+  - type: run_session
+    name: Upload fixtures to library
+    script: 1_session-upload-kit/upload_kit.py
+    kernel: python3
+    cpu: 2
+    memory: 8
+    short_summary: >-
+      Verify Mistral deployment connectivity, then upload the once-only
+      fixtures into the demo library and wait for indexing (idempotent).
+
+  - type: start_application
+    name: Once-Only Demo Console
+    subdomain: once-only-demo
+    script: 2_app-demo-console/launch_app.py
+    kernel: python3
+    cpu: 2
+    memory: 8
+    short_summary: Launch the once-only demo console (Streamlit).
+    long_summary: >-
+      Long-running Streamlit application on the workspace application port.
+      Includes the live agent console with scope-enforced tools, the field
+      reuse-scope registry viewer, and the append-only audit trail.
