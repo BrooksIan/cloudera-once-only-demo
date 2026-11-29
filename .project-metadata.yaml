@@ -38,6 +38,10 @@ runtimes:
     kernel: Python 3.14
     edition: Hardened
     version: "2026.08.3-b4"
+  - editor: PBJ Workbench
+    kernel: Python 3.14
+    edition: Hardened
+    version: "2026.08.3-b4"
 
 tasks:
   - type: run_session
