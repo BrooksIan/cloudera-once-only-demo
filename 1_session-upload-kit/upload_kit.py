@@ -82,9 +82,7 @@ def main() -> None:
         print("kit already present in library - nothing to upload")
         return
 
-    # Upload everything first, then poll all documents in one batch. The AMP
-    # installer enforces a duration deadline per step, so the session must not
-    # block serially on each document's indexing.
+    # Upload everything first; polling is opt-in (see below).
     uploaded: list[tuple[str, str]] = []
     upload_failures = 0
     for path in files:
@@ -98,34 +96,52 @@ def main() -> None:
     if upload_failures:
         fail(f"{upload_failures} document(s) failed to upload; check the deployment and rerun")
 
+    # The AMP installer gives each step ~120s including session startup, so we
+    # do NOT wait for indexing by default: upload everything, check statuses
+    # once, and exit. Indexing completes server-side and the demo reads
+    # document text only on first use, minutes later. Set
+    # ONCE_ONLY_WAIT_FOR_INDEX=1 (local runs) to block until indexed.
     settled = ("Completed", "Skipped")
-    pending = dict(uploaded)
-    deadline_s = 300
-    poll_s = 5
-    elapsed = 0
-    while pending and elapsed < deadline_s:
-        time.sleep(poll_s)
-        elapsed += poll_s
-        still_pending = {}
-        for name, doc_id in pending.items():
-            try:
-                status = str(api.document_status(library_id, doc_id).get("processing_status") or "")
-            except Exception as error:  # noqa: BLE001
-                print(f"  {name}: status check failed ({str(error)[:120]}); will retry")
-                still_pending[name] = doc_id
-                continue
-            if status in settled:
-                print(f"  {name}: {status}")
-            elif any(word in status.lower() for word in ("fail", "error")):
-                fail(f"{name}: indexing failed with status {status!r}; check the library")
-            else:
-                still_pending[name] = doc_id
-        pending = still_pending
+    statuses: dict[str, str] = {}
+    for name, doc_id in uploaded:
+        try:
+            statuses[name] = str(api.document_status(library_id, doc_id).get("processing_status") or "Unknown")
+        except Exception as error:  # noqa: BLE001
+            statuses[name] = f"status-check-failed ({str(error)[:80]})"
 
-    if pending:
-        # Indexing continues server-side; do not blow the install deadline over it.
-        for name in pending:
-            print(f"  WARNING: {name} still indexing after {elapsed}s; it will finish in the background")
+    if os.environ.get("ONCE_ONLY_WAIT_FOR_INDEX", "").lower() in ("1", "true", "yes"):
+        pending = {n: d for n, d in uploaded if statuses.get(n) not in settled}
+        deadline_s = 240
+        poll_s = 5
+        elapsed = 0
+        while pending and elapsed < deadline_s:
+            time.sleep(poll_s)
+            elapsed += poll_s
+            still_pending = {}
+            for name, doc_id in pending.items():
+                try:
+                    status = str(api.document_status(library_id, doc_id).get("processing_status") or "")
+                except Exception as error:  # noqa: BLE001
+                    print(f"  {name}: status check failed ({str(error)[:120]}); will retry")
+                    still_pending[name] = doc_id
+                    continue
+                if status in settled:
+                    statuses[name] = status
+                    print(f"  {name}: {status}")
+                elif any(word in status.lower() for word in ("fail", "error")):
+                    fail(f"{name}: indexing failed with status {status!r}; check the library")
+                else:
+                    still_pending[name] = doc_id
+            pending = still_pending
+        if pending:
+            for name in pending:
+                print(f"  WARNING: {name} still indexing after {elapsed}s; it will finish in the background")
+
+    for name, status in statuses.items():
+        if status not in settled:
+            print(f"  {name}: {status} (indexing continues in the background)")
+        else:
+            print(f"  {name}: {status}")
     print("kit upload complete")
 
 
