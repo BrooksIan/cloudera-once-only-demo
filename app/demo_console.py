@@ -121,28 +121,41 @@ with tabs[3]:
                         for event in message["tool_events"]:
                             st.json(event)
 
-        if prompt := st.chat_input("Citizen or officer utterance (e.g. 'Pre-fill my childcare subsidy application')"):
-            st.session_state.chat.append({"role": "user", "content": prompt})
-            with st.chat_message("user"):
-                st.markdown(prompt)
-            with st.chat_message("assistant"):
-                with st.spinner("Agent running with governed tools..."):
-                    try:
-                        history = [m for m in st.session_state.get("_history", [])]
-                        outcome = agent.run_agent(prompt, backend, history=history)
-                        st.markdown(outcome["final"] or "(no content returned)")
-                        if outcome["tool_events"]:
-                            with st.expander("Tool events (enforcement + audit)"):
-                                for event in outcome["tool_events"]:
-                                    st.json(event)
-                        st.session_state.chat.append({
-                            "role": "assistant", "content": outcome["final"],
-                            "tool_events": outcome["tool_events"],
-                        })
-                        st.session_state["_history"] = outcome["messages"]
-                    except Exception as error:  # noqa: BLE001
-                        st.error(f"Agent run failed: {str(error)[:300]}")
-        if st.button("Reset conversation and audit trail"):
+        prompt = st.text_area(
+            "Citizen or officer utterance",
+            key="utterance",
+            height=160,
+            placeholder="e.g. Pre-fill my childcare subsidy application, then explain what you could not use and why.",
+        )
+        col_send, col_reset = st.columns([1, 4])
+        send_clicked = col_send.button("Send to agent", type="primary", disabled=not CONFIGURED)
+        if send_clicked:
+            if not prompt.strip():
+                st.warning("Enter an utterance first.")
+            else:
+                st.session_state.chat.append({"role": "user", "content": prompt})
+                with st.chat_message("user"):
+                    st.markdown(prompt)
+                with st.chat_message("assistant"):
+                    with st.spinner("Agent running with governed tools..."):
+                        try:
+                            history = [m for m in st.session_state.get("_history", [])]
+                            outcome = agent.run_agent(prompt, backend, history=history)
+                            st.markdown(outcome["final"] or "(no content returned)")
+                            if outcome["tool_events"]:
+                                with st.expander("Tool events (enforcement + audit)"):
+                                    for event in outcome["tool_events"]:
+                                        st.json(event)
+                            st.session_state.chat.append({
+                                "role": "assistant", "content": outcome["final"],
+                                "tool_events": outcome["tool_events"],
+                            })
+                            st.session_state["_history"] = outcome["messages"]
+                        except Exception as error:  # noqa: BLE001
+                            st.error(f"Agent run failed: {str(error)[:300]}")
+                st.session_state["utterance"] = ""
+                st.rerun()
+        if col_reset.button("Reset conversation and audit trail"):
             st.session_state.chat = []
             st.session_state["_history"] = []
             audit.reset()

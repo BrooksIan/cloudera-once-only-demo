@@ -93,14 +93,16 @@ Same scope, two independent enforcement points.
 
 The CDW HS2 endpoint accepts (in order of demo convenience):
 
-1. **NOSASL** — for environments where the gateway handles identity
-   (`ONCE_ONLY_HS2_AUTH=NOSASL`); works without the `sasl` Python package.
+1. **JWT (CDW token) — default** — `ONCE_ONLY_HS2_AUTH=jwt` (the default when
+   unset) with the token in `ONCE_ONLY_HS2_JWT`, or in
+   `ONCE_ONLY_HS2_PASSWORD` as a fallback. Sent as SASL NOSASL with a Bearer
+   JWT via impyla's native `jwt` parameter. Get the token from the CDW
+   token endpoint of your environment.
 2. **PLAIN (LDAP user/password)** — `ONCE_ONLY_HS2_AUTH=PLAIN` with
    `ONCE_ONLY_HS2_USER` / `ONCE_ONLY_HS2_PASSWORD`; needs `pip install sasl`
    (prebuilt wheels may be missing on some platforms).
-3. **JWT (CDW token)** — pass the token via `ONCE_ONLY_HS2_PASSWORD` with the
-   gateway configured for token auth; see the CDW documentation for the
-   token endpoint of your environment.
+3. **NOSASL** — for environments where the gateway handles identity
+   (`ONCE_ONLY_HS2_AUTH=NOSASL`); works without the `sasl` Python package.
 
 Dependencies: `uv sync --extra sql` (adds `impyla`). Everything else is
 already in the base dependency set.

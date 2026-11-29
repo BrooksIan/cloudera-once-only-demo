@@ -239,6 +239,24 @@ def test_sql_backend_requires_case_id():
         pass
 
 
+def test_sql_backend_jwt_connect(monkeypatch):
+    monkeypatch.setenv("ONCE_ONLY_HS2_AUTH", "jwt")
+    monkeypatch.setenv("ONCE_ONLY_HS2_JWT", "token-abc")
+    captured = {}
+    import impala.dbapi as dbapi
+
+    def fake_connect(**kwargs):
+        captured.update(kwargs)
+        return object()
+
+    monkeypatch.setattr(dbapi, "connect", fake_connect)
+    backend = tools_core.SqlBackend(jdbc_url=JDBC_URL, table_map={})
+    backend._connect()
+    assert captured["jwt"] == "token-abc"
+    assert captured["auth_mechanism"] == "NOSASL"
+    assert "user" not in captured and "password" not in captured
+
+
 def test_sql_backend_missing_field_refuses_lookup():
     backend = make_sql_backend({
         "nsia_register_payroll": (["case_id", "income_net_monthly"], ["NSIA-CS-2026-0512", "EUR 1,150"]),

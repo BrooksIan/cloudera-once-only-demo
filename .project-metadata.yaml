@@ -48,9 +48,15 @@ environment_variables:
     default: ""
     description: Workload user for the HS2 endpoint (PLAIN auth). Never committed.
     required: false
+  ONCE_ONLY_HS2_JWT:
+    default: ""
+    description: CDW JWT token for the HS2 endpoint (jwt auth, default). Never committed.
+    required: false
   ONCE_ONLY_HS2_PASSWORD:
     default: ""
-    description: Password or CDW token for the HS2 endpoint. Never committed.
+    description: >-
+      PLAIN password for the HS2 endpoint; with jwt auth also used as a JWT
+      fallback when ONCE_ONLY_HS2_JWT is unset. Never committed.
     required: false
   ONCE_ONLY_OPS_URL:
     default: ""

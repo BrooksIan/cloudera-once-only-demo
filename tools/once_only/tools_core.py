@@ -102,9 +102,10 @@ class SqlBackend:
         self.http_path = params.get("httpPath", "cliservice")
         if params.get("database") and params["database"] != "default":
             self.database = params["database"]
-        self.auth = os.environ.get("ONCE_ONLY_HS2_AUTH", "PLAIN")
+        self.auth = os.environ.get("ONCE_ONLY_HS2_AUTH", "jwt").lower()
         self.user = os.environ.get("ONCE_ONLY_HS2_USER", "")
         self.password = os.environ.get("ONCE_ONLY_HS2_PASSWORD", "")
+        self.jwt = os.environ.get("ONCE_ONLY_HS2_JWT") or self.password
         self._conn = None
 
     @staticmethod
@@ -127,18 +128,27 @@ class SqlBackend:
     def _connect(self):
         from impala.dbapi import connect  # optional dependency group "sql"
 
-        return connect(
+        kwargs = dict(
             host=self.host,
             port=self.port,
             database=self.database,
             use_ssl=True,
             use_http_transport=True,
             http_path=self.http_path,
-            auth_mechanism=self.auth,
-            user=self.user or None,
-            password=self.password or None,
             timeout=60,
         )
+        if self.auth == "jwt":
+            # CDW token auth: impyla sends the token as a Bearer header.
+            if not self.jwt:
+                raise ValueError("JWT auth requires ONCE_ONLY_HS2_JWT (or ONCE_ONLY_HS2_PASSWORD)")
+            kwargs.update(auth_mechanism="NOSASL", jwt=self.jwt)
+        elif self.auth == "plain":
+            kwargs.update(auth_mechanism="PLAIN", user=self.user or None, password=self.password or None)
+        elif self.auth == "nosasl":
+            kwargs.update(auth_mechanism="NOSASL")
+        else:
+            raise ValueError(f"unsupported ONCE_ONLY_HS2_AUTH {self.auth!r} (use jwt, plain, or nosasl)")
+        return connect(**kwargs)
 
     def _connection(self):
         if self._conn is None:
