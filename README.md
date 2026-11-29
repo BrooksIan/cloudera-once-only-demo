@@ -2,7 +2,7 @@
 
 [![Author-Ian Brooks](https://img.shields.io/badge/Author-Ian%20Brooks-555555)](https://github.com/BrooksIan)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](#license)
-[![Python](https://img.shields.io/badge/Python-3.12-blue.svg)](requirements.txt)
+[![Python](https://img.shields.io/badge/Python-3.13-blue.svg)](requirements.txt)
 [![Cloudera Blueprint](https://img.shields.io/badge/Cloudera-Blueprint-f96702.svg)](METADATA.yaml)
 [![Stars](https://img.shields.io/github/stars/BrooksIan/cloudera-once-only-demo?logo=github&cacheSeconds=300)](https://github.com/BrooksIan/cloudera-once-only-demo/stargazers)
 [![Forks](https://img.shields.io/github/forks/BrooksIan/cloudera-once-only-demo?logo=github&cacheSeconds=300)](https://github.com/BrooksIan/cloudera-once-only-demo/network/members)
@@ -166,7 +166,7 @@ library (Phase 1) or Iceberg registers through HiveServer2 with JWT auth
 
 - Cloudera AI workspace with permission to create projects and launch applications.
 - Mistral deployment URL and an app key with Editor permission on the demo library.
-- Python 3.12+ with [uv](https://docs.astral.sh/uv/) for local runs (the CML runtime provides Python 3.12 or 3.13 for the AMP).
+- Python 3.13+ with [uv](https://docs.astral.sh/uv/) for local runs (the CML runtime provides Python 3.13 for the AMP).
 - No GPU: model inference is remote; the demo console and tool layer are CPU-only.
 
 ## Hardware Requirements
