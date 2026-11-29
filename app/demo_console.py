@@ -153,14 +153,17 @@ with tabs[3]:
                         for event in message["tool_events"]:
                             st.json(event)
 
-        prompt = st.text_area(
-            "Citizen or officer utterance",
-            key="utterance",
-            height=160,
-            placeholder="e.g. Pre-fill my childcare subsidy application, then explain what you could not use and why.",
-        )
-        col_send, col_reset = st.columns([1, 4])
-        send_clicked = col_send.button("Send to agent", type="primary", disabled=not CONFIGURED)
+        with st.form("utterance_form", clear_on_submit=True):
+            prompt = st.text_area(
+                "Citizen or officer utterance",
+                height=160,
+                placeholder="e.g. Pre-fill my childcare subsidy application, then explain what you could not use and why.",
+            )
+            col_send, col_pad = st.columns([1, 4])
+            send_clicked = col_send.form_submit_button(
+                "Send to agent", type="primary", disabled=not CONFIGURED
+            )
+        col_reset, _ = st.columns([2, 5])
         if send_clicked:
             if not prompt.strip():
                 st.warning("Enter an utterance first.")
@@ -185,8 +188,6 @@ with tabs[3]:
                             st.session_state["_history"] = outcome["messages"]
                         except Exception as error:  # noqa: BLE001
                             st.error(f"Agent run failed: {str(error)[:300]}")
-                st.session_state["utterance"] = ""
-                st.rerun()
         if col_reset.button("Reset conversation and audit trail"):
             st.session_state.chat = []
             st.session_state["_history"] = []
