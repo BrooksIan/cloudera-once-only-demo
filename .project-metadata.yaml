@@ -68,10 +68,10 @@ environment_variables:
 runtimes:
   - editor: JupyterLab
     kernel: Python 3.14
-    edition: Hardened
+    edition: Standard
   - editor: PBJ Workbench
     kernel: Python 3.14
-    edition: Hardened
+    edition: Standard
 
 tasks:
   - type: run_session
