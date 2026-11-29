@@ -170,7 +170,7 @@ workflow, which writes the register seed data back into Iceberg over HiveServer2
 | `tools/provision_iceberg.py` | Direct Iceberg provisioning script (workflow-free fallback) |
 | `mistral-workflow/` | `once-only-register-loader` Mistral workflow source (loads register data into Iceberg, launched from the console) |
 | `tests/` | Deterministic tests for the enforcement core (no network) |
-| `docs/` | Demo runbook, architecture diagram |
+| `docs/` | Demo runbook, architecture diagram, CML + Mistral patterns |
 | `assets/` | Cover image |
 | `METADATA.yaml` | Catalog metadata for the Cloudera blueprint website |
 
@@ -198,6 +198,7 @@ workflow, which writes the register seed data back into Iceberg over HiveServer2
 
 - [Demo runbook](docs/demo-runbook.md) — six beats mapped to fixtures and compliance claims.
 - [Architecture diagram](docs/architecture.md) — component and data-flow view, Phase 1 and Phase 2.
+- [CML + Mistral integration patterns](docs/cml-mistral-patterns.md) — eleven reusable patterns with selection guide.
 - [Kit template](https://github.com/BrooksIan/cloudera-se-publicsector-kit) — the demo-kit pattern this repo instantiates.
 - [CML AMP packaging conventions](https://github.com/cloudera/CML_Community_AMP_Template) — the template this repo follows.
 - [Cloudera AI documentation](https://docs.cloudera.com/machine-learning/) — workspace, applications, AMP catalog.
