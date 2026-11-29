@@ -69,9 +69,7 @@ runtimes:
   - editor: JupyterLab
     kernel: Python 3.13
     edition: Standard
-  - editor: PBJ Workbench
-    kernel: Python 3.13
-    edition: Standard
+    version: "2026.08.3-b4"
 
 tasks:
   - type: run_session
