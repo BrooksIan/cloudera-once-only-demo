@@ -8,6 +8,7 @@ Fails loudly with the missing variable named - never proceeds half-configured.
 
 import os
 import sys
+import time
 from pathlib import Path
 
 
@@ -81,16 +82,50 @@ def main() -> None:
         print("kit already present in library - nothing to upload")
         return
 
-    failures = 0
+    # Upload everything first, then poll all documents in one batch. The AMP
+    # installer enforces a duration deadline per step, so the session must not
+    # block serially on each document's indexing.
+    uploaded: list[tuple[str, str]] = []
+    upload_failures = 0
     for path in files:
-        doc = api.upload_document(library_id, path.name, path.read_bytes(), api.mime_for(path))
-        print(f"{path.name} -> {doc['id']}")
-        final = api.wait_for_document(library_id, doc["id"], label=path.name)
-        if final not in ("Completed", "Skipped"):
-            failures += 1
+        try:
+            doc = api.upload_document(library_id, path.name, path.read_bytes(), api.mime_for(path))
+            print(f"{path.name} -> {doc['id']}")
+            uploaded.append((path.name, doc["id"]))
+        except Exception as error:  # noqa: BLE001
+            upload_failures += 1
+            print(f"{path.name} -> UPLOAD FAILED: {str(error)[:200]}")
+    if upload_failures:
+        fail(f"{upload_failures} document(s) failed to upload; check the deployment and rerun")
 
-    if failures:
-        fail(f"{failures} document(s) did not finish indexing; check the library and rerun")
+    settled = ("Completed", "Skipped")
+    pending = dict(uploaded)
+    deadline_s = 300
+    poll_s = 5
+    elapsed = 0
+    while pending and elapsed < deadline_s:
+        time.sleep(poll_s)
+        elapsed += poll_s
+        still_pending = {}
+        for name, doc_id in pending.items():
+            try:
+                status = str(api.document_status(library_id, doc_id).get("processing_status") or "")
+            except Exception as error:  # noqa: BLE001
+                print(f"  {name}: status check failed ({str(error)[:120]}); will retry")
+                still_pending[name] = doc_id
+                continue
+            if status in settled:
+                print(f"  {name}: {status}")
+            elif any(word in status.lower() for word in ("fail", "error")):
+                fail(f"{name}: indexing failed with status {status!r}; check the library")
+            else:
+                still_pending[name] = doc_id
+        pending = still_pending
+
+    if pending:
+        # Indexing continues server-side; do not blow the install deadline over it.
+        for name in pending:
+            print(f"  WARNING: {name} still indexing after {elapsed}s; it will finish in the background")
     print("kit upload complete")
 
 
