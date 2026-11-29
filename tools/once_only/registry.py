@@ -55,6 +55,17 @@ def load_registry(path: str | None = None) -> Registry:
     return Registry(version=str(data.get("version", "unknown")), programs=data.get("programs", {}))
 
 
+@lru_cache(maxsize=1)
+def load_sql_config() -> dict:
+    """SQL backend mapping: register source_doc name -> Iceberg table name."""
+    data = yaml.safe_load(REGISTRY_PATH.read_text())
+    sql = data.get("sql") or {}
+    return {
+        "database": sql.get("database", "default"),
+        "table_map": dict(sql.get("table_map") or {}),
+    }
+
+
 def _program_config(registry: Registry, program: str) -> dict:
     config = registry.programs.get(program)
     if config is None:

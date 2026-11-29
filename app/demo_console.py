@@ -100,9 +100,13 @@ with tabs[3]:
     else:
         backend = None
         try:
-            library = api.find_library_by_name(DEMO_LIBRARY)
-            if library:
-                backend = tools_core.LibraryBackend(library["id"])
+            if os.environ.get("ONCE_ONLY_BACKEND", "library").lower() == "sql":
+                backend = tools_core.SqlBackend()
+                st.info(f"SQL backend: {backend.host}:{backend.port}/{backend.database}")
+            else:
+                library = api.find_library_by_name(DEMO_LIBRARY)
+                if library:
+                    backend = tools_core.LibraryBackend(library["id"])
         except Exception as error:  # noqa: BLE001
             st.error(f"Backend init failed: {str(error)[:200]}")
 

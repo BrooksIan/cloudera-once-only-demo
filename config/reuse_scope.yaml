@@ -33,3 +33,15 @@ programs:
       - banking
       - tax-debt
       - criminal-record
+
+# Phase 2 SQL backend: Iceberg register tables behind HiveServer2/Ranger.
+# Maps each register's source_doc (the Phase 1 key) to its Iceberg table.
+# The agent's service user is granted exactly these tables' allowed columns
+# in Ranger; the denied domains have no columns it can read at all.
+sql:
+  database: default
+  table_map:
+    Demo-Fixture-NSIA-Register-Residency.md: nsia_register_residency
+    Demo-Fixture-NSIA-Register-Payroll.md: nsia_register_payroll
+    Demo-Fixture-NSIA-Register-ChildBenefit.md: nsia_register_child_benefit
+    Demo-Fixture-NSIA-Case-File-HS-2026-0417.md: nsia_case_file

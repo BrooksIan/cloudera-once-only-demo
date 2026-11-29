@@ -13,6 +13,8 @@ interface; swapping them changes nothing else.
 
 from __future__ import annotations
 
+import os
+import re
 from dataclasses import dataclass, field as dc_field
 from datetime import date, datetime
 
@@ -44,7 +46,7 @@ class LibraryBackend:
     def __init__(self, library_id: str):
         self.library_id = library_id
 
-    def fetch_fields(self, source_docs: list[str], fields: list[str]) -> dict:
+    def fetch_fields(self, source_docs: list[str], fields: list[str], case_id: str = "") -> dict:
         import libraries_api as api
 
         # A re-uploaded document keeps its name, so the library can hold
@@ -76,17 +78,117 @@ class LibraryBackend:
 
 
 class SqlBackend:
-    """Phase 2 placeholder: Impala SQL through Ranger-governed views.
+    """Phase 2: reads register fields from Iceberg tables through HiveServer2.
 
-    Same interface as LibraryBackend. Views per program enforce the scope a
-    second time at the platform level; this backend is where that query runs.
+    One Iceberg table per register (wide columns, one row per case_id, an
+    as_of_date column per row). Ranger is expected to allow the agent's
+    service user exactly the columns the scope registry allows - the tool
+    layer and the platform then enforce the same scope twice.
+
+    The backend interface is unchanged from LibraryBackend: fetch_fields
+    receives the registry's source_doc names and maps them to tables via
+    config/reuse_scope.yaml -> sql.table_map.
     """
 
-    def __init__(self, connection: str):
-        self.connection = connection
+    def __init__(self, jdbc_url: str | None = None, table_map: dict | None = None):
+        from .registry import load_sql_config
 
-    def fetch_fields(self, source_docs: list[str], fields: list[str]) -> dict:
-        raise NotImplementedError("Phase 2 backend: wire Impala SQL over Ranger views")
+        sql_cfg = load_sql_config()
+        self.database = sql_cfg["database"]
+        self.table_map = dict(table_map) if table_map is not None else sql_cfg["table_map"]
+        params = self._parse_jdbc_url(jdbc_url or os.environ.get("ONCE_ONLY_HS2_JDBC_URL", ""))
+        self.host = params["host"]
+        self.port = int(params.get("port", "443"))
+        self.http_path = params.get("httpPath", "cliservice")
+        if params.get("database") and params["database"] != "default":
+            self.database = params["database"]
+        self.auth = os.environ.get("ONCE_ONLY_HS2_AUTH", "PLAIN")
+        self.user = os.environ.get("ONCE_ONLY_HS2_USER", "")
+        self.password = os.environ.get("ONCE_ONLY_HS2_PASSWORD", "")
+        self._conn = None
+
+    @staticmethod
+    def _parse_jdbc_url(url: str) -> dict:
+        """Parse jdbc:hive2://host[:port]/db;key=value;... into a dict."""
+        match = re.match(r"jdbc:hive2://([^/;:]+)(?::(\d+))?/([^;]*)?(?:;(.*))?", url or "")
+        if not match:
+            raise ValueError(
+                "ONCE_ONLY_HS2_JDBC_URL must be a jdbc:hive2:// URL "
+                "(e.g. jdbc:hive2://host:443/default;transportMode=http;httpPath=cliservice)"
+            )
+        host, port, database, options = match.groups()
+        params = {"host": host, "port": port or "443", "database": database or "default"}
+        for option in (options or "").split(";"):
+            if "=" in option:
+                key, _, value = option.partition("=")
+                params[key.strip()] = value.strip()
+        return params
+
+    def _connect(self):
+        from impala.dbapi import connect  # optional dependency group "sql"
+
+        return connect(
+            host=self.host,
+            port=self.port,
+            database=self.database,
+            use_ssl=True,
+            use_http_transport=True,
+            http_path=self.http_path,
+            auth_mechanism=self.auth,
+            user=self.user or None,
+            password=self.password or None,
+            timeout=60,
+        )
+
+    def _connection(self):
+        if self._conn is None:
+            self._conn = self._connect()
+        return self._conn
+
+    def _table_columns(self, cursor, table: str) -> set:
+        cursor.execute(f"DESCRIBE {table}")
+        return {row[0].strip().split("(")[0] for row in cursor.fetchall() if row and row[0]}
+
+    @staticmethod
+    def _as_string(value) -> str:
+        if value is None:
+            return ""
+        if isinstance(value, (date, datetime)):
+            return value.isoformat()[:10]
+        return str(value).strip()
+
+    def fetch_fields(self, source_docs: list[str], fields: list[str], case_id: str = "") -> dict:
+        if not case_id:
+            raise ValueError("SqlBackend requires the case_id bound by the tool layer")
+        table: dict[str, str] = {}
+        asof: dict[str, str] = {}
+        for doc_name in source_docs:
+            table_name = self.table_map.get(doc_name)
+            if table_name is None:
+                raise LookupError(f"no SQL table mapped for register document {doc_name!r}")
+            connection = self._connection()
+            with connection.cursor() as cursor:
+                columns = self._table_columns(cursor, table_name)
+                wanted = [f for f in fields if f in columns and f not in table]
+                if not wanted:
+                    continue
+                column_list = ", ".join(wanted + (["as_of_date"] if "as_of_date" in columns else []))
+                cursor.execute(
+                    f"SELECT {column_list} FROM {table_name} WHERE case_id = %s LIMIT 1",
+                    (case_id,),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    continue
+                cells = list(row)
+                as_of = self._as_string(cells[len(wanted)]) if "as_of_date" in columns and len(cells) > len(wanted) else ""
+                for i, f in enumerate(wanted):
+                    table[f] = self._as_string(cells[i])
+                    asof[f] = as_of
+        missing = [f for f in fields if f not in table]
+        if missing:
+            raise LookupError(f"fields {missing} not present in register tables {source_docs}")
+        return {f: {"value": table[f], "as_of": asof.get(f, "")} for f in fields}
 
 
 # --- Tool results ------------------------------------------------------------
@@ -131,7 +233,7 @@ def get_register_fields(program: str, case_id: str, fields: list[str], backend, 
         return {**denial.as_dict(), "fields_returned": []}
 
     source_docs = sorted({decisions[f].source.source_doc for f in fields})
-    raw = backend.fetch_fields(source_docs, fields)
+    raw = backend.fetch_fields(source_docs, fields, case_id)
     result = RegisterResult(
         values=raw,
         sources=[{"register": decisions[f].source.register, "doc": decisions[f].source.source_doc} for f in fields],
