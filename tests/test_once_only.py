@@ -201,7 +201,9 @@ def test_jdbc_url_parsing():
     assert backend.host == "hs2-default-hive-aws.dw-go01-demo-aws.ylcu-atmi.cloudera.site"
     assert backend.port == 443
     assert backend.http_path == "cliservice"
-    assert backend.database == "default"
+    # the reuse-scope config's database (nsia_registers) wins over the
+    # JDBC URL's /default initial-database segment
+    assert backend.database == "nsia_registers"
 
 
 def test_jdbc_url_requires_valid_scheme():

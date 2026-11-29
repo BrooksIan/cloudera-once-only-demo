@@ -27,11 +27,15 @@ fetch_fields(source_docs: list[str], fields: list[str], case_id: str) -> dict
 
 ## Iceberg register tables
 
+The registers live in their own database, `nsia_registers` (created by
+`tools/provision_iceberg.py`, overridable with `ONCE_ONLY_HS2_DATABASE`).
 One wide table per register, one row per case, snake_case columns matching
 the scope registry field names, plus `as_of_date` (register snapshot date).
 
 ```sql
-CREATE TABLE nsia_register_residency (
+CREATE DATABASE IF NOT EXISTS nsia_registers;
+
+CREATE TABLE nsia_registers.nsia_register_residency (
   case_id           STRING,
   address_current   STRING,
   registered_since  STRING,   -- ISO date held as string, matches fixture
@@ -42,7 +46,7 @@ CREATE TABLE nsia_register_residency (
 )
 STORED AS ICEBERG;
 
-CREATE TABLE nsia_register_payroll (
+CREATE TABLE nsia_registers.nsia_register_payroll (
   case_id             STRING,
   income_net_monthly  STRING,
   income_source       STRING,
@@ -52,7 +56,7 @@ CREATE TABLE nsia_register_payroll (
 )
 STORED AS ICEBERG;
 
-CREATE TABLE nsia_register_child_benefit (
+CREATE TABLE nsia_registers.nsia_register_child_benefit (
   case_id               STRING,
   children              STRING,
   child_benefit_status  STRING,
@@ -61,7 +65,7 @@ CREATE TABLE nsia_register_child_benefit (
 )
 STORED AS ICEBERG;
 
-CREATE TABLE nsia_case_file (
+CREATE TABLE nsia_registers.nsia_case_file (
   case_id                STRING,
   household_composition  STRING,
   as_of_date             DATE

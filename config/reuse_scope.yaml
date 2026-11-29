@@ -39,7 +39,7 @@ programs:
 # The agent's service user is granted exactly these tables' allowed columns
 # in Ranger; the denied domains have no columns it can read at all.
 sql:
-  database: default
+  database: nsia_registers
   table_map:
     Demo-Fixture-NSIA-Register-Residency.md: nsia_register_residency
     Demo-Fixture-NSIA-Register-Payroll.md: nsia_register_payroll
