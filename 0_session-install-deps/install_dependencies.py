@@ -4,7 +4,7 @@
 # Once-Only Principle Demo - install runtime dependencies (AMP Step 1).
 #
 # Runs under plain Python or an IPython kernel, on standard and hardened
-# runtimes. No IPython shell magics: hardened Python 3.14 runtimes may
+# runtimes. No IPython shell magics: hardened runtimes may
 # execute this file as plain Python and are PEP 668 externally-managed.
 #
 # Install strategy, in order:
