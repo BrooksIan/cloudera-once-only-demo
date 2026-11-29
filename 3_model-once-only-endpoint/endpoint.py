@@ -41,6 +41,42 @@ def _repo_root() -> Path:
 REPO_ROOT = _repo_root()
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 
+
+def _ensure_deps() -> None:
+    """Model replicas start from a bare runtime image: the AMP install session
+    installs packages into the user site, which the replica's Python does not
+    include (ModuleNotFoundError: No module named 'httpx'). Install the model
+    runtime requirements into a project-local directory - persistent across
+    engines, unlike anything installed inside a build session - and prepend
+    it to sys.path before any third-party import. The model needs only httpx
+    and pyyaml; streamlit/numpy/pyarrow stay console-only."""
+    import importlib.util
+
+    deps_dir = REPO_ROOT / ".model_deps"
+    missing = [name for name in ("httpx", "yaml") if importlib.util.find_spec(name) is None]
+    if not missing:
+        return
+    if (deps_dir / "httpx").is_dir():
+        sys.path.insert(0, str(deps_dir))
+        return
+    import subprocess
+
+    deps_dir.mkdir(exist_ok=True)
+    result = subprocess.run(
+        [sys.executable, "-m", "pip", "install", "--target", str(deps_dir),
+         "httpx>=0.27", "pyyaml>=6.0", "numpy>=2.0"],
+        capture_output=True, text=True,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(
+            "model dependency bootstrap failed:\n"
+            + (result.stderr or result.stdout)[-2000:]
+        )
+    sys.path.insert(0, str(deps_dir))
+
+
+_ensure_deps()
+
 from once_only import audit, tools_core  # noqa: E402
 from once_only.agent import PROGRAM, CASE_ID, run_agent  # noqa: E402
 

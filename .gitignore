@@ -3,3 +3,4 @@ __pycache__/
 *.pyc
 outputs/step1-install.log
 .env
+.model_deps/
