@@ -49,7 +49,17 @@ flowchart LR
 6. **Audit trail** — every tool call was already written as a purpose-tagged
    JSONL event; the console displays it.
 
-## Phase 2 — Cloudera-native backends (design)
+## Phase 2 — Cloudera-native backends (implemented)
+
+Same tool interface; only the backend file changes. Activate with
+`ONCE_ONLY_BACKEND=sql` plus `ONCE_ONLY_HS2_JDBC_URL` and a CDW JWT token
+(`ONCE_ONLY_HS2_JWT`, falling back to `ONCE_ONLY_HS2_PASSWORD`).
+
+The SQL backend (`tools/once_only/tools_core.py` `SqlBackend`) connects to
+HiveServer2 with impyla: JWT Bearer auth is the default (`NOSASL` + Bearer
+token); PLAIN user/password and NOSASL remain available via
+`ONCE_ONLY_HS2_AUTH`. `case_id` is bound server-side by `get_register_fields`
+before every backend call, so agent-supplied case IDs never reach the query.
 
 Same tool interface; only the backend file changes.
 

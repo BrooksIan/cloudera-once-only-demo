@@ -88,6 +88,49 @@ EU member states must implement the once-only technical system under the Single 
 
 Component and data-flow diagram: [`docs/architecture.md`](docs/architecture.md).
 
+```mermaid
+flowchart LR
+    subgraph AMP["CML Workbench AMP (this repo)"]
+        INST["Install sessions<br/>0: deps · 1: fixture upload"]
+        UI["Streamlit Demo Console<br/>agent chat · tool events · audit viewer<br/>large config forms → repo .env"]
+        EP["Hosted Agent Endpoint<br/>3_model-once-only-endpoint<br/>health / audit / reset / run"]
+        AGENT["Agent Loop<br/>tools/once_only/agent.py"]
+        TOOLS["Governed Tool Layer<br/>tools/once_only/tools_core.py"]
+        REG["Scope Registry<br/>config/reuse_scope.yaml"]
+        AUDIT["Audit Middleware<br/>JSONL + trace_id"]
+    end
+
+    subgraph MAA["Cloudera Applied AI (Mistral)"]
+        LLM["Mistral model<br/>mistral-medium-latest"]
+        LIB["Mistral Library: Once-Only Demo<br/>7 NSIA fixture documents"]
+    end
+
+    subgraph CDP["Cloudera Data Platform (Phase 2)"]
+        HS2["HiveServer2<br/>JWT Bearer (default) / PLAIN / NOSASL"]
+        RANGER["Apache Ranger<br/>field-level policies"]
+        ICE["Apache Iceberg<br/>register tables"]
+        OPS["Agent Ops & Metrics<br/>audit sink"]
+    end
+
+    INST -->|"uploads fixtures"| LIB
+    UI --> AGENT
+    EP --> AGENT
+    AGENT -->|"tool-call loop"| LLM
+    AGENT --> TOOLS
+    TOOLS --> REG
+    TOOLS --> AUDIT
+    TOOLS -->|"Phase 1: ONCE_ONLY_BACKEND=library"| LIB
+    TOOLS -->|"Phase 2: ONCE_ONLY_BACKEND=sql"| HS2
+    HS2 --> RANGER --> ICE
+    AUDIT -->|"ONCE_ONLY_OPS_URL"| OPS
+```
+
+The model only proposes tool calls: the scope registry decides what may be
+read, typed refusals are produced by tool code, and every call lands in the
+append-only audit trail — the same contract whether the backend is the Mistral
+library (Phase 1) or Iceberg registers through HiveServer2 with JWT auth
+(Phase 2).
+
 ## Target Audience
 
 [comment]: <> (Why: Sets expectations for skill level and role so readers self-select before investing in deployment. Also guides catalog positioning and demo narrative. Audience: blueprint authors and catalog curators; indirectly helps readers.)
