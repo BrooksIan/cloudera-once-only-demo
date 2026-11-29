@@ -46,12 +46,21 @@ def fail(message: str) -> None:
     sys.exit(1)
 
 
+def _fingerprint(value: str) -> str:
+    return f"{value[:4]}...{value[-2:]} (len {len(value)})"
+
+
 def main() -> None:
     for var in ("MISTRAL_BASE_URL", "MISTRAL_API_KEY"):
         if not os.environ.get(var):
             fail(f"{var} is not set. Set it at AMP install time (project environment variables).")
 
     print(f"deployment: {api.base_url()}")
+    print(f"MISTRAL_API_KEY seen by this session: {_fingerprint(os.environ['MISTRAL_API_KEY'].strip())!r}")
+    key = os.environ["MISTRAL_API_KEY"]
+    if key != key.strip():
+        print("WARNING: MISTRAL_API_KEY has leading/trailing whitespace - stripping for the API call.")
+        os.environ["MISTRAL_API_KEY"] = key.strip()
     try:
         libraries = api.list_libraries()
         print(f"connectivity OK - {len(libraries)} libraries visible")
