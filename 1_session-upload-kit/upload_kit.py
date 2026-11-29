@@ -10,7 +10,23 @@ import os
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+
+def _repo_root() -> Path:
+    """Locate the repo root. AMP install sessions run this script as an
+    IPython cell (no __file__), so fall back to searching upward from the
+    working directory for the tools package."""
+    if "__file__" in globals():
+        return Path(__file__).resolve().parent.parent
+    for candidate in (Path.cwd(), *Path.cwd().parents):
+        if (candidate / "tools" / "libraries_api.py").is_file():
+            return candidate
+    raise RuntimeError(
+        "cannot locate the repo root (expected tools/libraries_api.py); "
+        "run this session from inside the AMP project"
+    )
+
+
+REPO_ROOT = _repo_root()
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 
 # Minimal .env fallback so the same script also runs outside CML.
