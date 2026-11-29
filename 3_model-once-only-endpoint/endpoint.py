@@ -62,10 +62,13 @@ def _ensure_deps() -> None:
     import subprocess
 
     deps_dir.mkdir(exist_ok=True)
+    # Replica engines set PIP_USER=1; pip refuses to combine --user with
+    # --target, so neutralize it for this install.
+    env = dict(os.environ, PIP_USER="0")
     result = subprocess.run(
         [sys.executable, "-m", "pip", "install", "--target", str(deps_dir),
          "httpx>=0.27", "pyyaml>=6.0", "numpy>=2.0"],
-        capture_output=True, text=True,
+        capture_output=True, text=True, env=env,
     )
     if result.returncode != 0:
         raise RuntimeError(
