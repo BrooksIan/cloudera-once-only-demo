@@ -2,9 +2,10 @@
 
 ## Phase 1 — Library-backed registers (this repo)
 
-The demo runs entirely inside a Cloudera AI workspace. The Mistral model only
-proposes tool calls; every data access, refusal, and audit record is produced by
-deterministic tool code.
+The demo runs inside a Cloudera AI workspace. The Mistral model is externally
+hosted in Cloudera Applied AI and is reached only over HTTPS; it only proposes
+tool calls. Every data access, refusal, and audit record is produced by
+deterministic tool code running locally.
 
 ```mermaid
 flowchart LR
@@ -17,18 +18,20 @@ flowchart LR
         BACKEND["LibraryBackend<br/>Phase 1"]
     end
 
-    subgraph MAA["Cloudera Applied AI"]
+    subgraph MAA["Cloudera Applied AI — externally hosted"]
         LLM["Mistral model<br/>(mistral-medium-latest)"]
         LIB["Mistral Library: Once-Only Demo<br/>7 NSIA fixture documents"]
     end
 
     UI --> AGENT
-    AGENT -->|tool-call loop| LLM
+    AGENT -->|"tool-call loop (HTTPS)"| LLM
     AGENT --> TOOLS
     TOOLS --> REG
     TOOLS --> AUDIT
     TOOLS --> BACKEND
     BACKEND -->|text_content| LIB
+
+    style MAA stroke-dasharray: 6 4
 ```
 
 ### Data flow per demo beat
@@ -70,6 +73,13 @@ The agent is additionally hosted as a CML model endpoint
 `trace_id`; every audit event from that run carries the same `trace_id`, and
 is replicated to the Agent Ops & Metrics sink when `ONCE_ONLY_OPS_URL` is set.
 
+The register seed data is provisioned by the externally hosted Mistral workflow
+`once-only-register-loader` (`mistral-workflow/`), launched either from the
+console's Phase 2 button or by the agent's governed `start_register_load` tool.
+The workflow receives the HiveServer2 JDBC URL, a CDW JWT, and the target
+database, connects with impyla over HTTP transport, and performs idempotent
+DDL + seed against the `nsia_registers` Iceberg tables.
+
 ```mermaid
 flowchart LR
     subgraph CAS["Cloudera Agent Studio (workflow host)"]
@@ -78,10 +88,15 @@ flowchart LR
 
     subgraph CML["CML Model Endpoint (AMP-deployed)"]
         EP["endpoint.py api_wrapper<br/>health / audit / reset / run"]
+        WFC["workflows_api.py client"]
+    end
+
+    subgraph MAA["Cloudera Applied AI — externally hosted"]
+        MWF["Mistral Workflow<br/>once-only-register-loader"]
     end
 
     subgraph PLATFORM["Cloudera Data Platform"]
-        ICE["Apache Iceberg<br/>register tables"]
+        ICE["Apache Iceberg<br/>nsia_registers tables"]
         RANGER["Apache Ranger<br/>field-level policies"]
         NIFI["Cloudera DataFlow (NiFi)<br/>register sync from source systems"]
         OPS["Agent Ops & Metrics<br/>audit sink"]
@@ -89,10 +104,15 @@ flowchart LR
 
     WF -->|"POST run"| EP
     EP --> TOOLS2["Governed Tool Layer<br/>(unchanged interface)"]
-    TOOLS2 --> RANGER --> ICE
+    TOOLS2 -->|"start_register_load<br/>(gated + audited)"| WFC
+    WFC -->|"POST /v1/workflows/.../execute<br/>jdbc_url · JWT · database"| MWF
+    MWF -->|"impyla over HTTP<br/>idempotent DDL + seed"| RANGER --> ICE
+    TOOLS2 --> RANGER
     TOOLS2 --> AUD2["audit.py (schema unchanged)"]
     AUD2 -->|"ONCE_ONLY_OPS_URL"| OPS
     NIFI -->|register refresh| ICE
+
+    style MAA stroke-dasharray: 6 4
 ```
 
 Enforcement stays outside the model in both phases: the scope registry maps

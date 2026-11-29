@@ -81,7 +81,7 @@ EU member states must implement the once-only technical system under the Single 
 [comment]: <> (Why: Shows how Cloudera products and supporting services fit together. Helps platform teams validate dependencies and security review scope. Audience: architects, platform engineers, and technical reviewers.)
 
 - **Cloudera AI (CML) Workbench AMP** — hosts the demo console and install sessions in the customer's or SE's workspace.
-- **Cloudera Applied AI (Mistral serving)** — serves the Mistral model and the Libraries API that backs the register documents in Phase 1.
+- **Cloudera Applied AI (Mistral serving) — externally hosted** — serves the Mistral model and the Libraries API that backs the register documents in Phase 1, plus the `once-only-register-loader` Mistral workflow that provisions the Iceberg registers (launched by the agent's `start_register_load` tool or the console button).
 - **Governed tool layer** (`tools/once_only/`) — scope registry, typed-refusal tools, discrepancy check, and audit middleware between the model and the data.
 - **Streamlit demo console** — deployment check, library inspector, scope-registry viewer, agent console with tool-event expanders, and audit-trail viewer.
 - **Phase 2 targets** — Agent Studio workflow orchestration with Iceberg registers, Ranger policy enforcement, and Cloudera DataFlow (NiFi) register sync behind the same tool interface.
@@ -96,40 +96,51 @@ flowchart LR
         EP["Hosted Agent Endpoint<br/>3_model-once-only-endpoint<br/>health / audit / reset / run"]
         AGENT["Agent Loop<br/>tools/once_only/agent.py"]
         TOOLS["Governed Tool Layer<br/>tools/once_only/tools_core.py"]
+        WFC["Workflows Client<br/>tools/workflows_api.py"]
         REG["Scope Registry<br/>config/reuse_scope.yaml"]
         AUDIT["Audit Middleware<br/>JSONL + trace_id"]
     end
 
-    subgraph MAA["Cloudera Applied AI (Mistral)"]
+    subgraph MAA["Cloudera Applied AI (Mistral) — externally hosted"]
         LLM["Mistral model<br/>mistral-medium-latest"]
         LIB["Mistral Library: Once-Only Demo<br/>7 NSIA fixture documents"]
+        MWF["Mistral Workflow<br/>once-only-register-loader"]
     end
 
     subgraph CDP["Cloudera Data Platform (Phase 2)"]
         HS2["HiveServer2<br/>JWT Bearer (default) / PLAIN / NOSASL"]
         RANGER["Apache Ranger<br/>field-level policies"]
-        ICE["Apache Iceberg<br/>register tables"]
+        ICE["Apache Iceberg<br/>nsia_registers tables"]
         OPS["Agent Ops & Metrics<br/>audit sink"]
     end
 
     INST -->|"uploads fixtures"| LIB
     UI --> AGENT
     EP --> AGENT
-    AGENT -->|"tool-call loop"| LLM
+    AGENT -->|"tool-call loop<br/>HTTPS to external serving"| LLM
     AGENT --> TOOLS
     TOOLS --> REG
     TOOLS --> AUDIT
     TOOLS -->|"Phase 1: ONCE_ONLY_BACKEND=library"| LIB
     TOOLS -->|"Phase 2: ONCE_ONLY_BACKEND=sql"| HS2
+    TOOLS -->|"start_register_load tool<br/>(gated by ONCE_ONLY_ENABLE_PROVISIONING)"| WFC
+    WFC -->|"POST /v1/workflows/once-only-register-loader/execute<br/>jdbc_url · JWT · database"| MWF
+    MWF -->|"impyla over HTTP<br/>idempotent DDL + seed"| HS2
     HS2 --> RANGER --> ICE
     AUDIT -->|"ONCE_ONLY_OPS_URL"| OPS
+
+    style MAA stroke-dasharray: 6 4
 ```
 
-The model only proposes tool calls: the scope registry decides what may be
+The Mistral model and the register-loader workflow run externally in Cloudera
+Applied AI — the AMP reaches them only over HTTPS (`MISTRAL_BASE_URL` with
+`MISTRAL_API_KEY`); nothing model-side runs inside CML. Governance stays local:
+the model only proposes tool calls, the scope registry decides what may be
 read, typed refusals are produced by tool code, and every call lands in the
 append-only audit trail — the same contract whether the backend is the Mistral
 library (Phase 1) or Iceberg registers through HiveServer2 with JWT auth
-(Phase 2).
+(Phase 2). The `start_register_load` tool launches the externally hosted
+workflow, which writes the register seed data back into Iceberg over HiveServer2.
 
 ## Target Audience
 
