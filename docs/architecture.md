@@ -53,10 +53,21 @@ flowchart LR
 
 Same tool interface; only the backend file changes.
 
+The agent is additionally hosted as a CML model endpoint
+(`3_model-once-only-endpoint/endpoint.py`, deployed by the AMP): callers
+(Agent Studio workflows, the demo console, scripts) POST
+`{"action": "run", "message": ...}` and receive `final`, `tool_events`, and a
+`trace_id`; every audit event from that run carries the same `trace_id`, and
+is replicated to the Agent Ops & Metrics sink when `ONCE_ONLY_OPS_URL` is set.
+
 ```mermaid
 flowchart LR
     subgraph CAS["Cloudera Agent Studio (workflow host)"]
         WF["Once-only workflow<br/>same tool schemas"]
+    end
+
+    subgraph CML["CML Model Endpoint (AMP-deployed)"]
+        EP["endpoint.py api_wrapper<br/>health / audit / reset / run"]
     end
 
     subgraph PLATFORM["Cloudera Data Platform"]
@@ -66,11 +77,12 @@ flowchart LR
         OPS["Agent Ops & Metrics<br/>audit sink"]
     end
 
-    WF --> TOOLS2["Governed Tool Layer<br/>(unchanged interface)"]
+    WF -->|"POST run"| EP
+    EP --> TOOLS2["Governed Tool Layer<br/>(unchanged interface)"]
     TOOLS2 --> RANGER --> ICE
-    TOOLS2 --> OPS
+    TOOLS2 --> AUD2["audit.py (schema unchanged)"]
+    AUD2 -->|"ONCE_ONLY_OPS_URL"| OPS
     NIFI -->|register refresh| ICE
-    AUD2["audit.py (schema unchanged)"] -.-> OPS
 ```
 
 Enforcement stays outside the model in both phases: the scope registry maps

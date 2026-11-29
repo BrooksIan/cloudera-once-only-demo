@@ -52,8 +52,9 @@ EU member states must implement the once-only technical system under the Single 
 
 - **Deterministic enforcement core** — field-level reuse scopes in a versioned YAML registry, typed `TypedRefusal` objects, and purpose-tagged audit events; only the agent loop touches the network.
 - **Cited pre-fill with staleness detection** — every pre-filled value carries its source register and as-of date; a deterministic discrepancy check (90-day staleness rule) triggers the single real document ask.
-- **Append-only audit trail** — JSONL middleware around every tool call, ready for a Phase-2 Agent Ops sink without schema change.
-- **Two-backend design** — Phase 1 reads registers from Mistral Libraries; Phase 2 swaps in Iceberg/Ranger/NiFi by changing one backend file, with the tool interface unchanged.
+- **Append-only audit trail** — JSONL middleware around every tool call, with optional replication to an Agent Ops & Metrics sink (`ONCE_ONLY_OPS_URL`); every run is stamped with a `trace_id`.
+- **Hosted agent endpoint** — the governed agent is also deployable as a CML model (`3_model-once-only-endpoint/`) with a REST-style contract Agent Studio workflows can call, unchanged from the console experience.
+- **Two-backend design** — Phase 1 reads registers from Mistral Libraries; Phase 2 swaps in HiveServer2/Iceberg/Ranger (`ONCE_ONLY_BACKEND=sql`) with the tool interface unchanged.
 - **One-command CML deployment** — packaged as a CML Workbench AMP: install deps, verify deployment connectivity, upload fixtures into a Mistral library, launch a Streamlit demo console.
 
 ## Quickstart
@@ -105,6 +106,7 @@ Component and data-flow diagram: [`docs/architecture.md`](docs/architecture.md).
 | `0_session-install-deps/` | AMP install session: Python dependencies |
 | `1_session-upload-kit/` | AMP session: connectivity check + fixture upload into the Mistral library |
 | `2_app-demo-console/` | AMP application launcher (Streamlit on the CML app port) |
+| `3_model-once-only-endpoint/` | AMP model: hosted agent endpoint (health / audit / reset / run actions, trace_id correlation) |
 | `app/` | Demo console source (Streamlit, 5 tabs) |
 | `config/` | Versioned once-only field reuse-scope registry (`reuse_scope.yaml`) |
 | `fixtures/` | Synthetic NSIA demo environment (7 documents with deliberate tensions) |

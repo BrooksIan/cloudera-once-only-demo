@@ -248,3 +248,82 @@ def test_sql_backend_missing_field_refuses_lookup():
         raise AssertionError("expected LookupError")
     except LookupError:
         pass
+
+
+# --- Phase 2: hosted endpoint + Agent Ops sink --------------------------------
+
+def test_audit_stamps_trace_id(tmp_path, monkeypatch):
+    monkeypatch.setenv("ONCE_ONLY_AUDIT_PATH", str(tmp_path / "audit.jsonl"))
+    audit.set_trace_id("trace-123")
+    try:
+        audit.log_event({"action": "test", "outcome": "ok"})
+    finally:
+        audit.set_trace_id(None)
+    event = audit.tail()[-1]
+    assert event["trace_id"] == "trace-123"
+
+
+def test_audit_forwards_to_ops_sink(tmp_path, monkeypatch):
+    monkeypatch.setenv("ONCE_ONLY_AUDIT_PATH", str(tmp_path / "audit.jsonl"))
+    monkeypatch.setenv("ONCE_ONLY_OPS_URL", "http://ops-sink.invalid/events")
+    posted = []
+
+    class FakeResponse:
+        status_code = 200
+
+    import once_only.audit as audit_mod
+    original_post = audit_mod.__dict__.get("post")  # not used; we patch httpx
+    import httpx
+    monkeypatch.setattr(httpx, "post", lambda url, json=None, timeout=None: posted.append((url, json)) or FakeResponse())
+    audit.log_event({"action": "test", "outcome": "ok"})
+    assert len(posted) == 1
+    assert posted[0][0] == "http://ops-sink.invalid/events"
+    assert posted[0][1]["action"] == "test"
+    # a sink failure must never break the demo path
+    def boom(*args, **kwargs):
+        raise OSError("sink down")
+    monkeypatch.setattr(httpx, "post", boom)
+    audit.log_event({"action": "test2", "outcome": "ok"})  # must not raise
+    assert audit.tail()[-1]["action"] == "test2"
+
+
+def test_endpoint_health_and_audit_actions(tmp_path, monkeypatch):
+    monkeypatch.setenv("ONCE_ONLY_AUDIT_PATH", str(tmp_path / "audit.jsonl"))
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "3_model-once-only-endpoint"))
+    import endpoint
+
+    health = endpoint.api_wrapper({"action": "health"})
+    assert health["status"] == "ok"
+    assert health["case_id"] == "NSIA-CS-2026-0512"
+
+    result = endpoint.api_wrapper({"action": "audit", "limit": 10})
+    assert result["status"] == "ok" and result["events"] == []
+
+    removed = endpoint.api_wrapper({"action": "reset"})
+    assert removed == {"status": "ok", "removed": 0}
+
+    error = endpoint.api_wrapper({"action": "run"})
+    assert error["status"] == "error"
+
+
+def test_endpoint_run_stamps_trace_and_returns_events(tmp_path, monkeypatch):
+    monkeypatch.setenv("ONCE_ONLY_AUDIT_PATH", str(tmp_path / "audit.jsonl"))
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "3_model-once-only-endpoint"))
+    import endpoint
+
+    def fake_run(message, backend, history=None):
+        audit.log_event({"action": "tool.get_register_fields", "outcome": "ok"})
+        return {"final": "draft", "tool_events": [{"tool": "get_register_fields"}],
+                "messages": history or [] + [{"role": "user", "content": message}]}
+
+    monkeypatch.setattr(endpoint, "run_agent", fake_run)
+    monkeypatch.setattr(endpoint, "_build_backend", lambda: object())
+    result = endpoint.api_wrapper({"action": "run", "message": "pre-fill please"})
+    assert result["status"] == "ok"
+    assert result["trace_id"]
+    assert result["final"] == "draft"
+    # the event emitted during the run carries the endpoint's trace id
+    event = audit.tail()[-1]
+    assert event["trace_id"] == result["trace_id"]
+    # and the trace is cleared after the run
+    assert audit.current_trace_id() is None

@@ -32,6 +32,32 @@ environment_variables:
       Library the install session uploads the once-only fixtures into.
       Created if it does not exist.
     required: false
+  ONCE_ONLY_BACKEND:
+    default: "library"
+    description: >-
+      Register backend: "library" (Phase 1, Mistral library documents) or
+      "sql" (Phase 2, Iceberg tables via HiveServer2).
+    required: false
+  ONCE_ONLY_HS2_JDBC_URL:
+    default: ""
+    description: >-
+      HiveServer2 JDBC URL for the SQL backend, e.g.
+      jdbc:hive2://host:443/default;transportMode=http;httpPath=cliservice;ssl=true
+    required: false
+  ONCE_ONLY_HS2_USER:
+    default: ""
+    description: Workload user for the HS2 endpoint (PLAIN auth). Never committed.
+    required: false
+  ONCE_ONLY_HS2_PASSWORD:
+    default: ""
+    description: Password or CDW token for the HS2 endpoint. Never committed.
+    required: false
+  ONCE_ONLY_OPS_URL:
+    default: ""
+    description: >-
+      Agent Ops & Metrics URL; every audit event is POSTed there as JSON in
+      addition to the local JSONL spool.
+    required: false
 
 runtimes:
   - editor: JupyterLab
@@ -72,3 +98,21 @@ tasks:
       Long-running Streamlit application on the workspace application port.
       Includes the live agent console with scope-enforced tools, the field
       reuse-scope registry viewer, and the append-only audit trail.
+
+  - type: create_model
+    name: once-only-endpoint
+    entity_label: once-only-endpoint
+    description: >-
+      Hosted governed once-only agent: REST actions health / audit / reset /
+      run, with trace_id correlation and the Agent Ops audit sink.
+    short_summary: Create the hosted agent model endpoint.
+
+  - type: build_model
+    name: Build once-only endpoint
+    entity_label: once-only-endpoint
+    comment: First build by the AMP
+    target_file_path: 3_model-once-only-endpoint/endpoint.py
+    target_function_name: api_wrapper
+
+  - type: deploy_model
+    entity_label: once-only-endpoint
