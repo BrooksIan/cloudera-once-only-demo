@@ -347,3 +347,46 @@ def test_endpoint_run_stamps_trace_and_returns_events(tmp_path, monkeypatch):
     assert event["trace_id"] == result["trace_id"]
     # and the trace is cleared after the run
     assert audit.current_trace_id() is None
+
+
+def test_start_register_load_denied_when_disabled(tmp_path, monkeypatch):
+    monkeypatch.setenv("ONCE_ONLY_AUDIT_PATH", str(tmp_path / "audit.jsonl"))
+    monkeypatch.delenv("ONCE_ONLY_ENABLE_PROVISIONING", raising=False)
+    result = tools_core.start_register_load()
+    assert result["status"] == "denied"
+    assert result["clause"] == "provisioning-disabled"
+
+
+def test_start_register_load_denied_when_hs2_missing(tmp_path, monkeypatch):
+    monkeypatch.setenv("ONCE_ONLY_AUDIT_PATH", str(tmp_path / "audit.jsonl"))
+    monkeypatch.setenv("ONCE_ONLY_ENABLE_PROVISIONING", "1")
+    monkeypatch.delenv("ONCE_ONLY_HS2_JDBC_URL", raising=False)
+    monkeypatch.delenv("ONCE_ONLY_HS2_JWT", raising=False)
+    monkeypatch.delenv("ONCE_ONLY_HS2_PASSWORD", raising=False)
+    result = tools_core.start_register_load()
+    assert result["status"] == "denied"
+    assert result["clause"] == "missing-hs2-config"
+
+
+def test_start_register_load_launches_workflow(tmp_path, monkeypatch):
+    monkeypatch.setenv("ONCE_ONLY_AUDIT_PATH", str(tmp_path / "audit.jsonl"))
+    monkeypatch.setenv("ONCE_ONLY_ENABLE_PROVISIONING", "1")
+    monkeypatch.setenv("ONCE_ONLY_HS2_JDBC_URL", "jdbc:hive2://hs2.example/default")
+    monkeypatch.setenv("ONCE_ONLY_HS2_JWT", "token-abc")
+    monkeypatch.setenv("ONCE_ONLY_HS2_DATABASE", "nsia_registers")
+
+    import workflows_api
+
+    calls = []
+
+    def fake_execute(name, payload):
+        calls.append((name, payload))
+        return {"execution_id": "exec-42", "status": "running"}
+
+    monkeypatch.setattr(workflows_api, "execute_workflow", fake_execute)
+    result = tools_core.start_register_load()
+    assert result["status"] == "ok"
+    assert result["execution_id"] == "exec-42"
+    assert calls[0][0] == "once-only-register-loader"
+    assert calls[0][1]["jwt"] == "token-abc"
+    assert calls[0][1]["database"] == "nsia_registers"

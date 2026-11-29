@@ -307,3 +307,56 @@ def request_missing_document(case_id: str, field: str, register: str, reason: st
         "fields_returned": [], "outcome": "ok", "clause": None, "sources": [],
     })
     return payload
+
+
+def start_register_load() -> dict:
+    """Officer/SE tool: launch the once-only-register-loader Mistral workflow
+    to create/refresh the nsia_registers Iceberg seed data on HiveServer2.
+
+    Governed like every other tool: it is refused unless provisioning is
+    explicitly enabled (ONCE_ONLY_ENABLE_PROVISIONING=1) and the HS2
+    connection is configured - and every attempt, allowed or not, is
+    audited with a system-provisioning purpose."""
+    import workflows_api
+
+    def _denied(clause: str, reason: str) -> dict:
+        audit.log_event({
+            "actor": "case-agent", "action": "tool.start_register_load",
+            "case_id": None, "fields_requested": [], "fields_returned": [],
+            "outcome": "denied", "clause": clause, "sources": [],
+        })
+        return {"status": "denied", "clause": clause, "reason": reason}
+
+    if os.environ.get("ONCE_ONLY_ENABLE_PROVISIONING") != "1":
+        return _denied(
+            "provisioning-disabled",
+            "register provisioning is not enabled for this session "
+            "(set ONCE_ONLY_ENABLE_PROVISIONING=1 to allow it)",
+        )
+    jdbc = os.environ.get("ONCE_ONLY_HS2_JDBC_URL", "")
+    jwt = (os.environ.get("ONCE_ONLY_HS2_JWT") or os.environ.get("ONCE_ONLY_HS2_PASSWORD") or "").strip()
+    if not jdbc or not jwt:
+        return _denied(
+            "missing-hs2-config",
+            "ONCE_ONLY_HS2_JDBC_URL and a CDW token (ONCE_ONLY_HS2_JWT) must be configured",
+        )
+    payload = {
+        "jdbc_url": jdbc,
+        "jwt": jwt,
+        "database": os.environ.get("ONCE_ONLY_HS2_DATABASE", "nsia_registers"),
+    }
+    execution = workflows_api.execute_workflow("once-only-register-loader", payload)
+    audit.log_event({
+        "actor": "case-agent", "action": "tool.start_register_load",
+        "case_id": None, "fields_requested": [], "fields_returned": [],
+        "outcome": "ok", "clause": None, "sources": [],
+        "workflow": "once-only-register-loader",
+        "execution_id": execution.get("execution_id"),
+    })
+    return {
+        "status": "ok",
+        "workflow": "once-only-register-loader",
+        "execution_id": execution.get("execution_id"),
+        "execution_status": execution.get("status"),
+        "note": "poll the workflow execution for completion; the run is idempotent",
+    }

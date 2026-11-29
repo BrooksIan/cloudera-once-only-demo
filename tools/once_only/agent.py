@@ -97,6 +97,19 @@ TOOL_SCHEMAS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "start_register_load",
+            "description": (
+                "Officer/SE maintenance action: launch the once-only-register-loader "
+                "Mistral workflow to create or refresh the Iceberg register tables. "
+                "Refused unless provisioning is enabled for the session. Never offer "
+                "or run this during citizen pre-fill."
+            ),
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
 ]
 
 
@@ -180,6 +193,8 @@ def run_agent(user_message: str, backend, history: list | None = None) -> dict:
                 result = tools_core.request_missing_document(
                     CASE_ID, arguments["field"], arguments["register"], arguments["reason"],
                 )
+            elif name == "start_register_load":
+                result = tools_core.start_register_load()
             else:
                 result = {"status": "denied", "clause": "unknown-tool", "reason": f"no tool {name}"}
             tool_events.append({"tool": name, "arguments": arguments, "result": result})
