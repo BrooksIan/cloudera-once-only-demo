@@ -125,5 +125,10 @@ def main():
     return 1
 
 
-if __name__ == "__main__":
-    sys.exit(main())
+_code = main()
+if _code == 0:
+    pass  # never sys.exit under the IPython kernel: SystemExit(0) is reported as a failed step
+elif "__file__" in globals():
+    sys.exit(_code)
+else:
+    raise RuntimeError("Step 1 failed - see log above and outputs/step1-install.log")
