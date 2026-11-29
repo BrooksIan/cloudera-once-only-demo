@@ -28,7 +28,7 @@ st.caption("The agent reasons, the policy decides, the platform proves it.")
 
 
 def _load_env_fallback() -> None:
-    if not os.environ.get("MISTRAL_API_KEY") and (REPO_ROOT / ".env").is_file():
+    if (REPO_ROOT / ".env").is_file():
         for line in (REPO_ROOT / ".env").read_text().splitlines():
             line = line.strip()
             if line and not line.startswith("#") and "=" in line:
@@ -59,6 +59,38 @@ with tabs[0]:
             st.error(f"Cannot reach the deployment: {str(error)[:300]}")
     else:
         st.warning("Set MISTRAL_BASE_URL and MISTRAL_API_KEY (AMP install or repo .env).")
+
+    st.subheader("Configure (large entry forms)")
+    st.caption("Paste long values here - the AMP install dialog input is single-line and platform-fixed. Saved to the repo .env (gitignored) and picked up on reload.")
+    _EDITABLE_ENV = {
+        "MISTRAL_BASE_URL": 72,
+        "MISTRAL_API_KEY": 72,
+        "MISTRAL_MODEL": 68,
+        "DEMO_LIBRARY_NAME": 68,
+        "ONCE_ONLY_BACKEND": 68,
+        "ONCE_ONLY_HS2_JDBC_URL": 110,
+        "ONCE_ONLY_HS2_JWT": 140,
+        "ONCE_ONLY_HS2_PASSWORD": 110,
+        "ONCE_ONLY_OPS_URL": 72,
+    }
+    edits = {}
+    for name, height in _EDITABLE_ENV.items():
+        edits[name] = st.text_area(
+            name, value=os.environ.get(name, ""), height=height, key=f"env_{name}",
+        )
+    if st.button("Save configuration to .env"):
+        env_path = REPO_ROOT / ".env"
+        existing = {}
+        if env_path.is_file():
+            for line in env_path.read_text().splitlines():
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    key, _, value = line.partition("=")
+                    existing[key.strip()] = value.strip()
+        existing.update({k: v for k, v in edits.items() if v != ""})
+        env_path.write_text("\n".join(f"{k}={v}" for k, v in sorted(existing.items())) + "\n")
+        st.success(f"Saved {len(edits)} entries to .env - reloading...")
+        st.rerun()
 
 with tabs[1]:
     st.subheader(f"Library: {DEMO_LIBRARY}")
