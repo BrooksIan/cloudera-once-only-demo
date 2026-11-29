@@ -23,7 +23,22 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+def _repo_root() -> Path:
+    """Locate the repo root. AMP install sessions run this script as an
+    IPython cell (no __file__), so fall back to searching upward from the
+    working directory for requirements.txt."""
+    if "__file__" in globals():
+        return Path(__file__).resolve().parent.parent
+    for candidate in (Path.cwd(), *Path.cwd().parents):
+        if (candidate / "requirements.txt").is_file() and (candidate / "tools").is_dir():
+            return candidate
+    raise RuntimeError(
+        "cannot locate the repo root (expected requirements.txt and tools/); "
+        "run this session from inside the AMP project"
+    )
+
+
+ROOT = _repo_root()
 REQUIREMENTS = ROOT / "requirements.txt"
 LOG = ROOT / "outputs" / "step1-install.log"
 
