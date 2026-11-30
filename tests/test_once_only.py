@@ -442,3 +442,44 @@ def test_auto_register_disabled_by_env(monkeypatch):
     before = workflow_registrar.current_state()["phase"]
     workflow_registrar.auto_register_if_needed()
     assert workflow_registrar.current_state()["phase"] == before
+
+
+def test_key_doctor_fingerprint_and_source(tmp_path, monkeypatch):
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+    import key_doctor
+
+    assert key_doctor.fingerprint("ABCDEFGH12") == "ABCD...12 (len 10)"
+    assert key_doctor.fingerprint("") == "NOT SET"
+
+    monkeypatch.delenv("MISTRAL_API_KEY", raising=False)
+    monkeypatch.chdir(tmp_path)
+    assert key_doctor.key_source("") == "nowhere - no key visible to this session"
+
+    env_file = tmp_path / ".env"
+    env_file.write_text("MISTRAL_API_KEY=wxyz1234\n")
+    assert ".env fallback" in key_doctor.key_source("")
+    assert key_doctor.read_env_keys(env_file)["MISTRAL_API_KEY"] == "wxyz1234"
+
+    monkeypatch.setenv("MISTRAL_API_KEY", "abcd1234")
+    assert "session environment" in key_doctor.key_source("abcd1234")
+
+
+def test_key_doctor_probe_reports_rejection(monkeypatch):
+    import httpx as httpx_mod
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+    import key_doctor
+
+    class FakeResponse:
+        status_code = 401
+        text = '{"detail":"Unauthorized"}'
+
+    monkeypatch.setattr(httpx_mod, "get", lambda url, headers=None, timeout=None: FakeResponse())
+    result = key_doctor.probe("api.example.com", "bad-key")
+    assert result["ok"] is False
+    assert result["status"] == 401
+
+    monkeypatch.setenv("MISTRAL_BASE_URL", "https://api.example.com")
+    monkeypatch.setenv("MISTRAL_API_KEY", "abcd1234")
+    report = key_doctor.diagnose(quiet=True)
+    assert "REJECTED" in report["fix"] or "rejected" in report["fix"]

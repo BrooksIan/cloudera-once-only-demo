@@ -39,6 +39,7 @@ if not os.environ.get("MISTRAL_API_KEY") and (REPO_ROOT / ".env").is_file():
             os.environ.setdefault(key.strip(), value.strip())
 
 import libraries_api as api  # noqa: E402
+import key_doctor  # noqa: E402
 
 
 def fail(message: str) -> None:
@@ -57,6 +58,7 @@ def main() -> None:
 
     print(f"deployment: {api.base_url()}")
     print(f"MISTRAL_API_KEY seen by this session: {_fingerprint(os.environ['MISTRAL_API_KEY'].strip())!r}")
+    print(f"key source: {key_doctor.key_source(os.environ['MISTRAL_API_KEY'])}")
     key = os.environ["MISTRAL_API_KEY"]
     if key != key.strip():
         print("WARNING: MISTRAL_API_KEY has leading/trailing whitespace - stripping for the API call.")
@@ -65,7 +67,11 @@ def main() -> None:
         libraries = api.list_libraries()
         print(f"connectivity OK - {len(libraries)} libraries visible")
     except Exception as error:  # noqa: BLE001
-        fail(f"cannot reach the deployment: {str(error)[:200]}")
+        message = str(error)[:200]
+        if "HTTP 401" in message or "HTTP 403" in message:
+            print("key was rejected - running key doctor before failing:")
+            key_doctor.diagnose()
+        fail(f"cannot reach the deployment: {message}")
 
     library_name = os.environ.get("DEMO_LIBRARY_NAME") or "Once-Only Demo"
     library = api.find_library_by_name(library_name)

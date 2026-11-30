@@ -94,8 +94,29 @@ with tabs[0]:
                     existing[key.strip()] = value.strip()
         existing.update({k: v for k, v in edits.items() if v != ""})
         env_path.write_text("\n".join(f"{k}={v}" for k, v in sorted(existing.items())) + "\n")
-        st.success(f"Saved {len(edits)} entries to .env - reloading...")
+        # Apply to the live session too: project env vars (captured at boot)
+        # always beat the .env fallback, so writing .env alone never changes
+        # what the running app actually uses.
+        for name, value in edits.items():
+            if value.strip():
+                os.environ[name] = value.strip()
+        st.success(f"Saved {len(edits)} entries to .env and applied them to this session - reloading...")
         st.rerun()
+
+    st.subheader("Key status")
+    import key_doctor
+
+    if st.button("Run key doctor"):
+        report = key_doctor.diagnose(quiet=True)
+        st.write(f"Key fingerprint: `{report['key_fingerprint']}`")
+        st.write(f"Key source: {report['key_source']}")
+        probe = report["probe"]
+        if probe["ok"]:
+            st.success(f"Deployment accepts this key (HTTP 200).")
+        elif probe["status"] == 401:
+            st.error(f"Key REJECTED (HTTP 401). {report['fix']}")
+        else:
+            st.warning(f"Probe: HTTP {probe['status']} - {probe['detail']}. {report['fix']}")
 
     st.subheader("Phase 2 registers (Mistral workflow loader)")
     st.caption(
