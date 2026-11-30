@@ -88,11 +88,40 @@ flowchart LR
 narrative wants "data refresh as a governed workflow."
 
 **Gotchas:**
-- The workflow must be **deployed** in AI Studio first — a 404 from execute
-  means "not deployed yet" before "typo".
+- The workflow must be **deployed** before execute — a 404 from execute means
+  "not registered yet" before "typo". Registration is solved in-container
+  (see Pattern 13); no CLI or AI Studio clicking needed.
 - Workflow input is readable execution metadata: pass short-lived tokens
   only (CDW JWTs, never long-lived secrets).
 - Declare workflow deps (impyla, numpy) at deploy time, not in caller code.
+
+---
+
+## Pattern 12b — Worker-in-CML Self-Registration (the working deployment path)
+
+**Verified end-to-end** (this repo): run the worker SDK entrypoint inside the
+CML container:
+
+```bash
+python -m worker.entrypoints.worker   # with PYTHONPATH pointing at
+# mistral-workflow/apps/worker/src, packages/py/env/src, packages/py/utils/src
+# and env: MISTRAL_API_KEY, WORKFLOWS_BASE_URL, WORKFLOWS_DEPLOYMENT_NAME
+```
+
+When the worker connects to the platform's Temporal queue it **self-registers
+every workflow spec it carries**; the platform exposes the workflow as an app
+under the deployment name. The worker also executes the runs, so it must stay
+alive — run it as an AMP application child process or a dedicated session, and
+re-start it after container restarts (the demo console's auto-registrar does
+this). `tools/workflow_registrar.py` wraps all of it, including
+`wait_for_registration()` for setup notebooks.
+
+**What does NOT work on the Cloudera deployment (all verified dead ends):**
+- `mistral apps deploy --from-disk` — archives endpoint returns 405.
+- CLI `deploy --organization` — org-resolution routes (/v1/users/me/...) 404
+  on the Cloudera host; the CLI falls back to public mistral.ai.
+- `POST /v1/workflows/deployments` with `github_url` — schema validates
+  (clean 422s for bad shapes) but the cloud-build backend 502s on every repo.
 
 ---
 

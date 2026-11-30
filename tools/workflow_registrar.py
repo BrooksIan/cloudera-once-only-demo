@@ -1,147 +1,173 @@
-"""Workflow registration for the once-only-register-loader Mistral workflow.
+"""Automatic registration of the once-only Mistral workflow.
 
-The workflow lives as a canonical Mistral workflow app in mistral-workflow/
-(mistral.json, worker module, platform "workflows"). Executions are dispatched
-to a *deployment* named <app>-<module>, i.e. once-only-register-loader-worker.
-Until that deployment exists, POST /v1/workflows/once-only-register-loader/execute
-returns 404.
+Strategy: the workflow is registered by running the worker SDK's own
+entrypoint (``python -m worker.entrypoints.worker``) inside this
+container. When the worker connects to the platform's Temporal queue it
+self-registers every workflow spec it carries; the platform then exposes
+the workflow as an app under the deployment name. No CLI, no archive
+upload, no GitHub build - all of which are unsupported on the Cloudera
+Mistral deployment.
 
-Registration therefore has to happen once per Mistral workspace. This module
-makes the AMP do it at launch:
+The worker is a long-running process. It is first started by
+``tools/workflow_registrar.py`` (auto-start, fire-and-forget) and can be
+re-checked/started from the setup notebook via ``wait_for_registration``.
 
-- `registration_status()` checks the deployment over the REST API.
-- `auto_register_if_needed()` (called at console startup) starts a background
-  thread that bootstraps the Mistral CLI if missing, then runs
-  `mistral apps deploy --from-disk --yes --json` inside mistral-workflow/.
-  The CLI never reads the repo .env, so MISTRAL_API_KEY must be in the actual
-  environment (it is, in CML) - and a key deploys into its own workspace.
-- Status and the deploy log land in outputs/workflow_registration.log; the
-  console's Environment tab surfaces both.
-
-Set ONCE_ONLY_AUTO_REGISTER=0 to disable (e.g. when the workflow is already
-registered in the target workspace and you want zero launch-time side effects).
+Environment:
+    MISTRAL_API_KEY              required
+    MISTRAL_BASE_URL             required (deployment base URL)
+    WORKFLOWS_DEPLOYMENT_NAME    optional override, see DEFAULT_DEPLOYMENT
+    ONCE_ONLY_AUTO_REGISTER      "0" disables auto-start (default on)
 """
 
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-APP_DIR = REPO_ROOT / "mistral-workflow"
-LOG_PATH = REPO_ROOT / "outputs" / "workflow_registration.log"
+sys.path.insert(0, str(REPO_ROOT / "tools"))
+
+import httpx  # noqa: E402
+
+from libraries_api import base_url  # noqa: E402
 
 WORKFLOW_NAME = "once-only-register-loader"
-_DEPLOYMENT_SUFFIX = "-worker"
+DEFAULT_DEPLOYMENT = "deployment-once-only-register-loader"
+LOG_PATH = REPO_ROOT / "outputs" / "workflow_registration.log"
 
 _state_lock = threading.Lock()
-_state: dict = {"thread": None, "started_at": None, "phase": "idle"}
+_state: dict = {"phase": "idle", "error": None, "started_at": None}
+
+
+def _log(message: str) -> None:
+    LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
+    with LOG_PATH.open("a", encoding="utf-8") as handle:
+        handle.write(f"[{timestamp}] {message}\n")
 
 
 def deployment_name() -> str:
-    return os.environ.get("ONCE_ONLY_WORKFLOW_DEPLOYMENT") or WORKFLOW_NAME + _DEPLOYMENT_SUFFIX
+    return (
+        os.environ.get("WORKFLOWS_DEPLOYMENT_NAME")
+        or os.environ.get("ONCE_ONLY_WORKFLOW_DEPLOYMENT")
+        or DEFAULT_DEPLOYMENT
+    )
 
 
 def registration_status() -> dict:
-    """Check the Mistral deployment over REST. Never raises."""
+    """Map the deployment HTTP status to a coarse state.
+
+    Returns {"state": ..., "detail": ...} where state is one of
+    active | registered | not-registered | unauthorized | unknown.
+    "active" means the workflow is registered AND a worker is polling it.
+    """
+    key = os.environ.get("MISTRAL_API_KEY")
+    if not key or not base_url():
+        return {"state": "unconfigured", "detail": "MISTRAL_API_KEY / MISTRAL_BASE_URL missing"}
+    url = f"{base_url().rstrip('/')}/v1/workflows/deployments/{deployment_name()}"
     try:
-        import httpx
-
-        import libraries_api
-
-        url = f"{libraries_api.base_url()}/v1/workflows/deployments/{deployment_name()}"
-        response = httpx.get(url, headers=libraries_api.headers(), timeout=15)
-        if response.status_code == 200:
-            return {"state": "registered", "detail": "deployment exists"}
-        if response.status_code == 404:
-            return {"state": "not-registered", "detail": "no such deployment - execute would 404"}
-        if response.status_code in (401, 403):
-            return {"state": "unauthorized", "detail": f"HTTP {response.status_code} - check MISTRAL_API_KEY"}
-        if response.status_code in (405, 501):
-            return {"state": "unknown", "detail": f"HTTP {response.status_code} - endpoint not queryable; use the console in Mistral AI Studio"}
-        return {"state": "unknown", "detail": f"HTTP {response.status_code}: {response.text[:160]}"}
+        response = httpx.get(url, headers={"Authorization": f"Bearer {key}"}, timeout=15)
     except Exception as error:  # noqa: BLE001
-        return {"state": "unknown", "detail": str(error)[:160]}
+        return {"state": "unknown", "detail": f"request failed: {str(error)[:200]}"}
+    if response.status_code == 200:
+        payload = response.json()
+        is_active = bool(payload.get("is_active"))
+        workers = int(payload.get("active_worker_count") or 0)
+        if is_active and workers > 0:
+            return {
+                "state": "active",
+                "detail": f"deployment live with {workers} active worker(s)",
+            }
+        return {
+            "state": "registered",
+            "detail": "deployment exists but no active worker is polling it",
+        }
+    if response.status_code == 404:
+        return {"state": "not-registered", "detail": f"deployment '{deployment_name()}' does not exist yet"}
+    if response.status_code in (401, 403):
+        return {"state": "unauthorized", "detail": f"HTTP {response.status_code}: check MISTRAL_API_KEY"}
+    return {"state": "unknown", "detail": f"HTTP {response.status_code}: {response.text[:200]}"}
 
 
-def _log(line: str) -> None:
-    LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
-    with LOG_PATH.open("a") as handle:
-        handle.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {line}\n")
-
-
-def _cli_path() -> Path | None:
-    found = shutil.which("mistral")
-    if found:
-        return Path(found)
-    default = Path.home() / ".mistral" / "bin" / "mistral"
-    return default if default.is_file() else None
-
-
-def _bootstrap_cli() -> Path:
-    """Install the Mistral CLI (linux engines get the right binary)."""
-    script = "curl -fsSL https://mistral.ai/cli/install.sh"
-    if not shutil.which("curl"):
-        import urllib.request
-
-        script_body = urllib.request.urlopen("https://mistral.ai/cli/install.sh", timeout=60).read().decode()
-        proc = subprocess.run(["bash", "-c", script_body], capture_output=True, text=True, timeout=300)
-    else:
-        proc = subprocess.run(["bash", "-c", script + " | bash"], capture_output=True, text=True, timeout=300)
-    if proc.returncode != 0:
-        raise RuntimeError(f"CLI install failed: {(proc.stderr or proc.stdout)[-300:]}")
-    cli = _cli_path()
-    if cli is None:
-        raise RuntimeError("CLI install reported success but no mistral binary was found")
-    return cli
-
-
-def _run_deploy(cli: Path) -> None:
-    _log(f"deploying workflow app from {APP_DIR} (--from-disk)")
-    if not os.environ.get("MISTRAL_API_KEY"):
-        # The CLI never reads the repo .env; in CML the key is a real env var.
-        raise RuntimeError("MISTRAL_API_KEY is not set in the environment - the CLI will refuse to deploy")
-    proc = subprocess.run(
-        [str(cli), "apps", "deploy", "--from-disk", "--yes", "--json"],
-        cwd=str(APP_DIR), env=dict(os.environ), capture_output=True, text=True, timeout=1200,
+def worker_env() -> dict:
+    env = os.environ.copy()
+    env["PYTHONPATH"] = os.pathsep.join(
+        [
+            str(REPO_ROOT / "mistral-workflow" / "apps" / "worker" / "src"),
+            str(REPO_ROOT / "mistral-workflow" / "packages" / "py" / "env" / "src"),
+            str(REPO_ROOT / "mistral-workflow" / "packages" / "py" / "utils" / "src"),
+        ]
     )
-    _log(f"deploy exit {proc.returncode}")
-    if proc.stdout:
-        _log("stdout: " + proc.stdout[-2000:])
-    if proc.stderr:
-        _log("stderr: " + proc.stderr[-2000:])
-    if proc.returncode != 0:
-        raise RuntimeError(f"mistral apps deploy failed (exit {proc.returncode}); see the log")
+    env["MISTRAL_API_KEY"] = os.environ.get("MISTRAL_API_KEY", "")
+    env["MISTRAL_BASE_URL"] = base_url()
+    env["WORKFLOWS_BASE_URL"] = base_url()
+    env["WORKFLOWS_DEPLOYMENT_NAME"] = deployment_name()
+    return env
 
-    deadline = time.time() + 900
-    while time.time() < deadline:
-        status = registration_status()
-        if status["state"] == "registered":
-            _log("workflow deployment is live")
+
+def start_worker() -> subprocess.Popen:
+    """Spawn the worker SDK entrypoint as a long-lived child process."""
+    return subprocess.Popen(
+        [sys.executable, "-m", "worker.entrypoints.worker"],
+        cwd=str(REPO_ROOT / "mistral-workflow"),
+        env=worker_env(),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+
+
+def _worker_thread() -> None:
+    with _state_lock:
+        _state["phase"] = "starting"
+        _state["started_at"] = time.time()
+    try:
+        if registration_status()["state"] == "active":
             with _state_lock:
                 _state["phase"] = "registered"
             return
-        time.sleep(15)
-    raise RuntimeError("deployment did not register within 15 minutes; check Mistral AI Studio")
-
-
-def _worker() -> None:
-    try:
-        with _state_lock:
-            _state["phase"] = "bootstrapping-cli"
-        cli = _cli_path() or _bootstrap_cli()
-        with _state_lock:
-            _state["phase"] = "deploying"
-        _run_deploy(cli)
+        _log(f"starting worker for deployment '{deployment_name()}' via worker SDK entrypoint")
+        process = start_worker()
+        deadline = time.time() + 120
+        while time.time() < deadline:
+            if process.poll() is not None:
+                raise RuntimeError(f"worker process exited with code {process.returncode}")
+            status = registration_status()
+            if status["state"] in ("active", "registered"):
+                _log(f"registration succeeded: {status['detail']}")
+                with _state_lock:
+                    _state["phase"] = "registered"
+                return
+            time.sleep(5)
+        raise RuntimeError("timed out waiting for workflow registration (worker may still be connecting)")
     except Exception as error:  # noqa: BLE001
-        _log(f"FAILED: {error}")
+        _log(f"registration failed: {error}")
         with _state_lock:
             _state["phase"] = "failed"
-            _state["error"] = str(error)[:300]
+            _state["error"] = str(error)
+
+
+def auto_register_if_needed(force: bool = False) -> None:
+    """Start the registration thread if the workflow is not already live."""
+    if os.environ.get("ONCE_ONLY_AUTO_REGISTER", "1").strip() == "0":
+        return
+    if not os.environ.get("MISTRAL_API_KEY") or not base_url():
+        return
+    with _state_lock:
+        if not force and _state["phase"] in ("starting", "registered"):
+            return
+        if force and _state["phase"] == "starting":
+            return
+    if not force and registration_status()["state"] == "active":
+        with _state_lock:
+            _state["phase"] = "registered"
+        return
+    thread = threading.Thread(target=_worker_thread, name="workflow-registrar", daemon=True)
+    thread.start()
 
 
 def current_state() -> dict:
@@ -149,26 +175,22 @@ def current_state() -> dict:
         return dict(_state)
 
 
-def auto_register_if_needed(force: bool = False) -> None:
-    """Called at console startup: fire the registration thread if appropriate.
+def wait_for_registration(timeout: float = 180.0, start_if_needed: bool = True) -> dict:
+    """Blocking helper for notebooks: ensure the workflow is registered.
 
-    No-op when disabled (ONCE_ONLY_AUTO_REGISTER=0), not configured, already
-    running, or already registered. With force=True (console button) a failed
-    or idle run restarts even if the workflow looks registered. Never raises,
-    never blocks.
+    Starts the worker if needed, then polls until the deployment is live.
+    Returns the final registration_status() dict.
     """
-    if not force and os.environ.get("ONCE_ONLY_AUTO_REGISTER", "1").strip().lower() in ("0", "false", "no"):
-        return
-    if not os.environ.get("MISTRAL_API_KEY"):
-        return
-    if registration_status()["state"] == "registered":
-        with _state_lock:
-            _state["phase"] = "registered"
-        return
-    with _state_lock:
-        if _state["thread"] is not None and _state["thread"].is_alive():
-            return
-        _state["thread"] = threading.Thread(target=_worker, name="workflow-registrar", daemon=True)
-        _state["started_at"] = time.time()
-        _state["phase"] = "starting"
-        _state["thread"].start()
+    status = registration_status()
+    if status["state"] == "active":
+        return status
+    if start_if_needed:
+        auto_register_if_needed(force=True)
+    deadline = time.time() + timeout
+    last = status
+    while time.time() < deadline:
+        last = registration_status()
+        if last["state"] in ("active", "registered"):
+            return last
+        time.sleep(5)
+    return last

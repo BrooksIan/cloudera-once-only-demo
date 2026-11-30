@@ -10,3 +10,5 @@ mistral-workflow/node_modules/
 mistral-workflow/.venv/
 mistral-workflow/apps/worker/.venv/
 mistral-workflow/.nx/
+outputs/workflow_registration.log
+outputs/step3-register-workflow.log

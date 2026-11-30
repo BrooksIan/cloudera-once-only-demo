@@ -67,16 +67,18 @@ environment_variables:
   ONCE_ONLY_AUTO_REGISTER:
     default: "1"
     description: >-
-      When 1 (default), the demo console registers the once-only-register-loader
-      Mistral workflow app at launch if it is not already registered (installs
-      the Mistral CLI on demand and runs `mistral apps deploy --from-disk`).
-      Set to 0 to disable launch-time registration.
+      When 1 (default), registration is attempted automatically in two
+      places: the setup session (register_workflow.py) and the demo console
+      at launch. Both start the worker SDK entrypoint inside the container,
+      which self-registers the once-only-register-loader workflow with the
+      Mistral platform. Set to 0 to disable automatic registration.
     required: false
   ONCE_ONLY_WORKFLOW_DEPLOYMENT:
     default: ""
     description: >-
-      Override the Mistral deployment name checked/created for the workflow
-      app (default: once-only-register-loader-worker).
+      Override the Mistral workflow deployment name checked/created by the
+      in-container worker (default: deployment-once-only-register-loader).
+      Leave empty unless a workspace-wide name collision must be avoided.
     required: false
 
 runtimes:
@@ -107,6 +109,17 @@ tasks:
     short_summary: >-
       Verify Mistral deployment connectivity, then upload the once-only
       fixtures into the demo library and wait for indexing (idempotent).
+
+  - type: run_session
+    name: Register Mistral workflow
+    script: 4_session-register-workflow/register_workflow.py
+    kernel: python3
+    cpu: 2
+    memory: 8
+    short_summary: >-
+      Start the worker SDK inside this container to self-register the
+      once-only-register-loader workflow with the Mistral platform and
+      wait until the deployment is live (idempotent).
 
   - type: start_application
     name: Once-Only Demo Console

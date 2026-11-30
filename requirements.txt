@@ -5,3 +5,12 @@ pyyaml>=6.0
 # (pulled by streamlit) needs >=2.0. Force the upgrade so it shadows the
 # runtime copy (user site precedes system site-packages on sys.path).
 numpy>=2.0
+# Worker SDK - runs in-container (python -m worker.entrypoints.worker) to
+# self-register and execute the once-only workflow against the Mistral
+# platform. Versions must stay compatible with mistral-workflow/uv.lock.
+mistralai>=3.6.0
+mistralai-workflows[mistralai]>=3.17.1
+structlog>=25.5.0
+pydantic>=2.14.1
+# HiveServer2 access for the register loader (Knox-fronted CDW, JWT auth).
+impyla>=0.10

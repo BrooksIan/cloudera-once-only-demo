@@ -139,16 +139,18 @@ with tabs[0]:
     reg_status = workflow_registrar.registration_status()
     state = workflow_registrar.current_state()
     phase = state.get("phase", "idle")
-    if reg_status["state"] == "registered":
-        st.success(f"Workflow app '{workflow_registrar.WORKFLOW_NAME}' is registered and executable.")
-    elif phase in ("starting", "bootstrapping-cli", "deploying"):
-        st.info(f"Registration in progress ({phase}). The workflow becomes executable when the deployment is live - typically a few minutes.")
+    if reg_status["state"] == "active":
+        st.success(f"Workflow '{workflow_registrar.WORKFLOW_NAME}' is registered and live (worker polling).")
+    elif reg_status["state"] == "registered":
+        st.info("Workflow is registered, but no worker is polling it right now. Run the registration step again if executions stall.")
+    elif phase == "starting":
+        st.info("Registration in progress: the worker SDK is connecting to the platform. The workflow becomes executable once the deployment is live - typically under a minute.")
     elif phase == "failed":
         st.error(f"Automatic registration failed: {state.get('error', 'see log')}")
     else:
         st.warning(f"Workflow not registered: {reg_status['detail']}")
-    if reg_status["state"] != "registered" and phase not in ("starting", "bootstrapping-cli", "deploying"):
-        if st.button("Register workflow now (mistral apps deploy --from-disk)"):
+    if reg_status["state"] != "active" and phase != "starting":
+        if st.button("Register workflow now (start worker)"):
             workflow_registrar.auto_register_if_needed(force=True)
             st.rerun()
     if workflow_registrar.LOG_PATH.is_file():

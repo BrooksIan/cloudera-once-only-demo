@@ -11,6 +11,24 @@ Governing idea: **the agent reasons, the policy decides, the platform proves
 it.** Field-level reuse scope is enforced in tool code (`tools/once_only/`);
 every retrieval, pre-fill, discrepancy, and refusal is audited.
 
+## AMP setup sessions (run in order)
+
+1. **Install dependencies** — installs `requirements.txt` (console deps plus
+   the worker SDK, which now runs in-container).
+2. **Upload fixtures to library** — verifies Mistral connectivity and uploads
+   the demo fixtures (idempotent).
+3. **Register Mistral workflow** (`4_session-register-workflow/register_workflow.py`)
+   — starts the worker SDK inside this container, which self-registers the
+   `once-only-register-loader` workflow with the Mistral platform and blocks
+   until the deployment `deployment-once-only-register-loader` is live.
+   Re-run any time; safe after AMP restarts. Log: `outputs/step3-register-workflow.log`.
+4. **Demo console** (application) and **once-only-endpoint** (model).
+
+If a workflow execution fails with "Workflow not found" or 404, the worker
+is not running: re-run session 3, or press "Register workflow now" on the
+console's Environment tab. The worker is a child process of the container,
+so it dies with the session — registration itself persists on the platform.
+
 ## Hero demo (8-10 min)
 
 ### Beat 1 — The old way (30 seconds)

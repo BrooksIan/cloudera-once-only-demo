@@ -65,8 +65,8 @@ EU member states must implement the once-only technical system under the Single 
 
 1. In CML, create a project from this git repo.
 2. At install, fill the prompted environment variables: `MISTRAL_BASE_URL` and `MISTRAL_API_KEY` (required), `MISTRAL_MODEL`, `DEMO_LIBRARY_NAME` (optional; defaults to `Once-Only Demo`).
-3. The AMP runs: dependency install → connectivity check + idempotent fixture upload → Streamlit demo console on the application port.
-4. At console startup the `once-only-register-loader` Mistral workflow app registers automatically if it is not already deployed (the console installs the Mistral CLI on demand and runs `mistral apps deploy --from-disk`; registration takes a few minutes and its progress is shown on the Environment tab). Set `ONCE_ONLY_AUTO_REGISTER=0` to disable and register manually: `cd mistral-workflow && mistral apps deploy`.
+3. The AMP runs: dependency install → connectivity check + idempotent fixture upload → **workflow registration** (`4_session-register-workflow/register_workflow.py`, blocks until live) → Streamlit demo console on the application port.
+4. Workflow registration is fully in-container: the AMP starts the worker SDK (`python -m worker.entrypoints.worker`), which self-registers the `once-only-register-loader` workflow with the Mistral platform under deployment `deployment-once-only-register-loader`. No Mistral CLI and no AI Studio clicks are needed. The worker stays alive inside the container and executes workflow runs; registration persists on the platform across restarts, and the console's auto-registrar restarts the worker if a fresh container starts without one. Set `ONCE_ONLY_AUTO_REGISTER=0` to disable, or override the deployment name with `ONCE_ONLY_WORKFLOW_DEPLOYMENT`.
 
 ### Run locally
 

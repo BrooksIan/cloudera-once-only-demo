@@ -73,12 +73,22 @@ The agent is additionally hosted as a CML model endpoint
 `trace_id`; every audit event from that run carries the same `trace_id`, and
 is replicated to the Agent Ops & Metrics sink when `ONCE_ONLY_OPS_URL` is set.
 
-The register seed data is provisioned by the externally hosted Mistral workflow
+The register seed data is provisioned by the Mistral workflow
 `once-only-register-loader` (`mistral-workflow/`), launched either from the
 console's Phase 2 button or by the agent's governed `start_register_load` tool.
 The workflow receives the HiveServer2 JDBC URL, a CDW JWT, and the target
 database, connects with impyla over HTTP transport, and performs idempotent
 DDL + seed against the `nsia_registers` Iceberg tables.
+
+**Workflow registration** is fully self-contained in the CML container. The
+AMP's `Register Mistral workflow` session (and the console's auto-registrar)
+runs the worker SDK entrypoint (`python -m worker.entrypoints.worker`) as a
+child process. When that worker connects to the platform's Temporal queue it
+self-registers every workflow spec it carries, which creates the workflow
+deployment `deployment-once-only-register-loader` on the Mistral platform.
+No CLI, no archive upload, and no GitHub cloud build are involved — all three
+are unsupported on the Cloudera deployment. The worker process stays alive
+for the container's lifetime and is what executes workflow runs.
 
 ```mermaid
 flowchart LR
@@ -86,12 +96,14 @@ flowchart LR
         WF["Once-only workflow<br/>same tool schemas"]
     end
 
-    subgraph CML["CML Model Endpoint (AMP-deployed)"]
+    subgraph CML["CML Workspace (AMP)"]
+        REG["workflow_registrar.py<br/>spawns worker entrypoint"] --> WK["Worker process<br/>worker.entrypoints.worker"]
         EP["endpoint.py api_wrapper<br/>health / audit / reset / run"]
         WFC["workflows_api.py client"]
     end
 
     subgraph MAA["Cloudera Applied AI — externally hosted"]
+        TQ["Temporal queue"] ---
         MWF["Mistral Workflow<br/>once-only-register-loader"]
     end
 
@@ -106,7 +118,8 @@ flowchart LR
     EP --> TOOLS2["Governed Tool Layer<br/>(unchanged interface)"]
     TOOLS2 -->|"start_register_load<br/>(gated + audited)"| WFC
     WFC -->|"POST /v1/workflows/.../execute<br/>jdbc_url · JWT · database"| MWF
-    MWF -->|"impyla over HTTP<br/>idempotent DDL + seed"| RANGER --> ICE
+    WK -->|"self-registers workflow specs<br/>+ executes runs"| TQ
+    MWF -->|"impyla over HTTP (Knox)<br/>idempotent DDL + seed · CDW JWT"| RANGER --> ICE
     TOOLS2 --> RANGER
     TOOLS2 --> AUD2["audit.py (schema unchanged)"]
     AUD2 -->|"ONCE_ONLY_OPS_URL"| OPS

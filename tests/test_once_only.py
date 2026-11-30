@@ -410,13 +410,25 @@ def test_registrar_status_maps_http_states(monkeypatch):
     monkeypatch.setenv("MISTRAL_API_KEY", "key-123")
 
     class FakeResponse:
-        def __init__(self, code):
+        def __init__(self, code, payload=None):
             self.status_code = code
             self.text = ""
+            self._payload = payload or {}
 
-    for code, expected in ((200, "registered"), (404, "not-registered"), (401, "unauthorized")):
+        def json(self):
+            return self._payload
+
+    active_payload = {"is_active": True, "active_worker_count": 1}
+    for code, payload, expected in (
+        (200, active_payload, "active"),
+        (200, {"is_active": True, "active_worker_count": 0}, "registered"),
+        (404, {}, "not-registered"),
+        (401, {}, "unauthorized"),
+    ):
         monkeypatch.setattr(
-            httpx_mod, "get", lambda url, headers=None, timeout=None, code=code: FakeResponse(code)
+            httpx_mod,
+            "get",
+            lambda url, headers=None, timeout=None, code=code, payload=payload: FakeResponse(code, payload),
         )
         assert workflow_registrar.registration_status()["state"] == expected
 
