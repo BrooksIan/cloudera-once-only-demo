@@ -3,14 +3,16 @@
 # CLOUDERA APPLIED MACHINE LEARNING PROTOTYPE (AMP)
 # Once-Only Principle Demo - preflight doctor (AMP Step 2).
 #
-# One pass over every dependency the demo needs, with a pass/fail line
-# each: environment variables, Mistral key (fingerprint + probe), library
-# visibility, worker SDK imports, workflow deployment status, and the
-# HiveServer2 JDBC/JWT when the SQL backend is configured.
+# One-pass health check with a pass/fail line each: environment variables,
+# Mistral key (fingerprint + probe), library visibility, worker SDK imports,
+# workflow deployment status, and the HiveServer2 JDBC/JWT when the SQL
+# backend is configured.
 #
-# Critical failures (missing env, rejected key, broken worker imports)
-# exit 1; warnings (HS2 unreachable, workflow not yet live) do not.
-# Full log: outputs/step2-doctor.log
+# The doctor is ADVISORY and always exits 0: it reports, it does not gate.
+# A non-zero exit here would fail the whole AMP install over a condition
+# (e.g. an empty key prompt) that later steps surface with better context.
+# Read the summary table; downstream steps fail on their own if config is
+# genuinely broken. Full log: outputs/step2-doctor.log
 #
 # ###########################################################################
 
@@ -172,8 +174,8 @@ def main() -> int:
         _tee(f"{check:<32}{status:<8}{detail}")
     failed_critical = [r for r in RESULTS if r[1] == "FAIL"]
     if failed_critical:
-        _tee(f"\nDOCTOR: {len(failed_critical)} critical failure(s) - fix before running the demo.")
-        return 1
+        _tee(f"\nDOCTOR: {len(failed_critical)} critical failure(s) - fix before running the demo (advisory only; install continues).")
+        return 0
     warnings = [r for r in RESULTS if r[1] == "WARN"]
     _tee(f"\nDOCTOR: all critical checks passed ({len(warnings)} warning(s)).")
     return 0
