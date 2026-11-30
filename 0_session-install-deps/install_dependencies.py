@@ -125,8 +125,52 @@ def main():
     return 1
 
 
+def _probe_auth():
+    """Early auth check: reject a bad key at Step 1, not at Step 2.
+
+    Non-fatal on config problems, but a hard 401 is reported loudly with
+    the key fingerprint so rotation mistakes are obvious in the AMP UI.
+    """
+    import os
+
+    try:
+        import httpx
+    except ImportError:
+        _tee("auth probe skipped: httpx not importable yet")
+        return
+    base = (os.environ.get("MISTRAL_BASE_URL") or "").strip()
+    key = (os.environ.get("MISTRAL_API_KEY") or "").strip()
+    if not base or not key:
+        _tee("auth probe skipped: MISTRAL_BASE_URL / MISTRAL_API_KEY not set yet")
+        return
+    if not base.startswith(("http://", "https://")):
+        base = f"https://{base}"
+    fingerprint = f"'{key[:4]}...{key[-2:]} (len {len(key)})'"
+    try:
+        response = httpx.get(
+            f"{base.rstrip('/')}/v1/libraries",
+            headers={"Authorization": f"Bearer {key}"},
+            timeout=15,
+        )
+    except Exception as error:  # noqa: BLE001
+        _tee(f"auth probe WARNING: cannot reach {base}: {str(error)[:200]}")
+        return
+    if response.status_code == 200:
+        _tee(f"auth probe OK: key {fingerprint} accepted by {base}")
+    elif response.status_code == 401:
+        _tee(
+            f"auth probe FAILED: key {fingerprint} was REJECTED (HTTP 401). "
+            "Step 2 will fail with the same error. Create the key in the console of the "
+            "Cloudera deployment itself (not console.mistral.ai), then update "
+            "MISTRAL_API_KEY in the CML project environment variables and relaunch sessions."
+        )
+    else:
+        _tee(f"auth probe WARNING: unexpected HTTP {response.status_code} from {base}.")
+
+
 _code = main()
 if _code == 0:
+    _probe_auth()
     pass  # never sys.exit under the IPython kernel: SystemExit(0) is reported as a failed step
 elif "__file__" in globals():
     sys.exit(_code)
