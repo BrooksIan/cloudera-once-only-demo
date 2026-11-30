@@ -97,17 +97,35 @@ def main() -> None:
         print("kit already present in library - nothing to upload")
         return
 
-    # Upload everything first; polling is opt-in (see below).
+    # Upload everything first; polling is opt-in (see below). Uploads run in
+    # a small thread pool to fit the AMP's ~120s per-session budget: a cold
+    # library uploads the whole kit, and serial multi-MB uploads blow it.
+    # Each document gets one retry; the step stays idempotent, so a rerun
+    # after a timeout only uploads what is still missing.
+    from concurrent.futures import ThreadPoolExecutor
+
     uploaded: list[tuple[str, str]] = []
     upload_failures = 0
-    for path in files:
-        try:
-            doc = api.upload_document(library_id, path.name, path.read_bytes(), api.mime_for(path))
-            print(f"{path.name} -> {doc['id']}")
-            uploaded.append((path.name, doc["id"]))
-        except Exception as error:  # noqa: BLE001
+
+    def _upload_once(path: Path) -> tuple[str, str | None, str]:
+        for attempt in (1, 2):
+            try:
+                doc = api.upload_document(library_id, path.name, path.read_bytes(), api.mime_for(path))
+                return path.name, doc["id"], ""
+            except Exception as error:  # noqa: BLE001
+                if attempt == 2:
+                    return path.name, None, str(error)[:200]
+        return path.name, None, "unreachable"  # pragma: no cover
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(_upload_once, files))
+    for name, doc_id, error in results:
+        if doc_id:
+            print(f"{name} -> {doc_id}")
+            uploaded.append((name, doc_id))
+        else:
             upload_failures += 1
-            print(f"{path.name} -> UPLOAD FAILED: {str(error)[:200]}")
+            print(f"{name} -> UPLOAD FAILED: {error}")
     if upload_failures:
         fail(f"{upload_failures} document(s) failed to upload; check the deployment and rerun")
 

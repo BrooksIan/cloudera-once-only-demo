@@ -48,7 +48,9 @@ def _raise(response: httpx.Response, action: str) -> None:
 
 
 def _client() -> httpx.Client:
-    return httpx.Client(timeout=120, follow_redirects=True)
+    # Generous: document uploads can be multi-MB PDFs on slow links, and
+    # server-side processing handshakes add latency. 300s per request.
+    return httpx.Client(timeout=300, follow_redirects=True)
 
 
 def create_library(name: str, description: str = "") -> dict:
