@@ -13,6 +13,12 @@ numpy>=2.0
 # newer mistralai from PyPI breaks the worker entrypoint at import time.
 mistralai>=3.6.0,<4.0.0
 mistralai-workflows[mistralai]>=4.0.0,<5.0.0
+# mistralai_capabilities is NOT a dependency of mistralai-workflows - it is
+# a separate package family pinned by the worker app's uv.lock (version
+# must match apps/worker; the worker entrypoint imports it directly).
+mistralai-capabilities-backend-workflows==0.1.85
+mistralai-capabilities-base-core==0.1.85
+mistralai-capabilities-deployment-apps==0.1.85
 structlog>=25.5.0
 pydantic>=2.14.1
 # Transitive deps of the SDK chain that must be present for the worker to
