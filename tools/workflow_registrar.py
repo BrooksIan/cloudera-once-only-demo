@@ -99,15 +99,18 @@ def worker_env() -> dict:
     # APPEND to the inherited PYTHONPATH rather than replacing it: CML engines
     # inject /opt/cmladdons/python/site-packages (wrapt and other addon deps)
     # via PYTHONPATH, and dropping it breaks the worker's import chain.
-    inherited = os.environ.get("PYTHONPATH", "")
     paths = [
         str(REPO_ROOT / "mistral-workflow" / "apps" / "worker" / "src"),
         str(REPO_ROOT / "mistral-workflow" / "packages" / "py" / "env" / "src"),
         str(REPO_ROOT / "mistral-workflow" / "packages" / "py" / "utils" / "src"),
     ]
+    cml_addons = "/opt/cmladdons/python/site-packages"
+    if os.path.isdir(cml_addons):
+        paths.append(cml_addons)
+    inherited = os.environ.get("PYTHONPATH", "")
     if inherited:
-        paths.append(inherited)
-    env["PYTHONPATH"] = os.pathsep.join(paths)
+        paths.extend(p for p in inherited.split(os.pathsep) if p and p not in paths)
+    env["PYTHONPATH"] = os.pathsep.join(dict.fromkeys(paths))
     env["MISTRAL_API_KEY"] = os.environ.get("MISTRAL_API_KEY", "")
     env["MISTRAL_BASE_URL"] = base_url()
     env["WORKFLOWS_BASE_URL"] = base_url()
