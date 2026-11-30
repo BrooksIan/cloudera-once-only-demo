@@ -7,9 +7,12 @@ pyyaml>=6.0
 numpy>=2.0
 # Worker SDK - runs in-container (python -m worker.entrypoints.worker) to
 # self-register and execute the once-only workflow against the Mistral
-# platform. Versions must stay compatible with mistral-workflow/uv.lock.
-mistralai>=3.6.0
-mistralai-workflows[mistralai]>=3.17.1
+# platform. Upper-bounded to match the versions pinned in
+# mistral-workflow/uv.lock (mistralai 3.9.0 / workflows 4.0.0): the plugins
+# require mistralai<4 and mistralai-workflows>=4.0.0a1,<5, and a stray
+# newer mistralai from PyPI breaks the worker entrypoint at import time.
+mistralai>=3.6.0,<4.0.0
+mistralai-workflows[mistralai]>=4.0.0,<5.0.0
 structlog>=25.5.0
 pydantic>=2.14.1
 # HiveServer2 access for the register loader (Knox-fronted CDW, JWT auth).

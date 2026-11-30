@@ -183,6 +183,9 @@ with tabs[0]:
     if workflow_registrar.LOG_PATH.is_file():
         with st.expander("Registration log (outputs/workflow_registration.log)"):
             st.code(workflow_registrar.LOG_PATH.read_text()[-3000:] or "(empty)")
+    if workflow_registrar.WORKER_LOG_PATH.is_file():
+        with st.expander("Worker process log (outputs/worker_process.log) - check here if the worker exits with code 1"):
+            st.code(workflow_registrar.WORKER_LOG_PATH.read_text()[-4000:] or "(empty)")
 
 with tabs[1]:
     st.subheader(f"Library: {DEMO_LIBRARY}")

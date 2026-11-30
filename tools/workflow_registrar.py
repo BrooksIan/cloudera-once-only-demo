@@ -38,6 +38,7 @@ from libraries_api import base_url  # noqa: E402
 WORKFLOW_NAME = "once-only-register-loader"
 DEFAULT_DEPLOYMENT = "deployment-once-only-register-loader"
 LOG_PATH = REPO_ROOT / "outputs" / "workflow_registration.log"
+WORKER_LOG_PATH = REPO_ROOT / "outputs" / "worker_process.log"
 
 _state_lock = threading.Lock()
 _state: dict = {"phase": "idle", "error": None, "started_at": None}
@@ -110,15 +111,31 @@ def worker_env() -> dict:
 
 
 def start_worker() -> subprocess.Popen:
-    """Spawn the worker SDK entrypoint as a long-lived child process."""
+    """Spawn the worker SDK entrypoint as a long-lived child process.
+
+    stdout/stderr stream into outputs/worker_process.log so an exit code 1
+    is diagnosable from the console instead of vanishing.
+    """
+    WORKER_LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    worker_log = WORKER_LOG_PATH.open("a", encoding="utf-8")
+    worker_log.write(f"\n===== worker start {time.strftime('%Y-%m-%d %H:%M:%S')} "
+                     f"(python {sys.executable}) =====\n")
+    worker_log.flush()
     return subprocess.Popen(
         [sys.executable, "-m", "worker.entrypoints.worker"],
         cwd=str(REPO_ROOT / "mistral-workflow"),
         env=worker_env(),
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+        stdout=worker_log,
+        stderr=subprocess.STDOUT,
         start_new_session=True,
     )
+
+
+def _worker_log_tail(lines: int = 15) -> str:
+    try:
+        return "\n".join(WORKER_LOG_PATH.read_text().splitlines()[-lines:])
+    except OSError:
+        return "(no worker log found)"
 
 
 def _worker_thread() -> None:
@@ -135,7 +152,10 @@ def _worker_thread() -> None:
         deadline = time.time() + 120
         while time.time() < deadline:
             if process.poll() is not None:
-                raise RuntimeError(f"worker process exited with code {process.returncode}")
+                raise RuntimeError(
+                    f"worker process exited with code {process.returncode}; "
+                    f"last worker log lines:\n{_worker_log_tail()}"
+                )
             status = registration_status()
             # Only "active" counts: "registered" (deployment exists, zero
             # workers polling) still 404s on execute.
