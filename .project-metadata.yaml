@@ -67,11 +67,10 @@ environment_variables:
   ONCE_ONLY_AUTO_REGISTER:
     default: "1"
     description: >-
-      When 1 (default), registration is attempted automatically in two
-      places: the setup session (register_workflow.py) and the demo console
-      at launch. Both start the worker SDK entrypoint inside the container,
-      which self-registers the once-only-register-loader workflow with the
-      Mistral platform. Set to 0 to disable automatic registration.
+      When 1 (default), registration is attempted automatically by the
+      setup session and the demo console: both start the in-container
+      worker, which self-registers the workflow with the Mistral platform.
+      Set to 0 to disable automatic registration.
     required: false
   ONCE_ONLY_WORKFLOW_DEPLOYMENT:
     default: ""
@@ -153,11 +152,8 @@ tasks:
     cpu: 2
     memory: 8
     short_summary: >-
-      Dedicated long-running Mistral workflow worker: keeps the
-      once-only-register-loader deployment live (self-registers and
-      executes workflow runs) and restarts it automatically if it exits.
-      The workflow is executable only while this worker (or the console's
-      worker) is polling.
+      Dedicated long-running Mistral workflow worker: keeps the loader
+      deployment live and restarts it automatically if it exits.
 
   - type: create_model
     name: once-only-endpoint
