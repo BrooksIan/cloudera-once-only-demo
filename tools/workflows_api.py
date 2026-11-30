@@ -55,12 +55,17 @@ def list_workflows() -> list[dict]:
 
 
 def execute_workflow(name: str, payload: dict | None = None) -> dict:
-    """Start a workflow run; returns the execution descriptor with execution_id."""
+    """Start a workflow run; returns the execution descriptor with execution_id.
+
+    The platform expects the workflow input nested under an "input" key
+    (PROVEN 2026-11-30: a flat body 422s with "required property" errors,
+    {"input": {...}} returns 200).
+    """
     with _client() as client:
         response = client.post(
             f"{base_url()}/v1/workflows/{name}/execute",
             headers={**headers(), "content-type": "application/json"},
-            json=payload or {},
+            json={"input": payload or {}},
         )
         _raise(response, f"execute workflow {name!r}")
         return response.json()

@@ -43,7 +43,7 @@ def test_execute_workflow_posts_to_named_route(monkeypatch):
     result = workflows_api.execute_workflow("once-only-register-loader", {"database": "nsia_registers"})
     assert result["execution_id"] == "exec-1"
     assert captured["url"] == "https://api.example.com/v1/workflows/once-only-register-loader/execute"
-    assert captured["json"] == {"database": "nsia_registers"}
+    assert captured["json"] == {"input": {"database": "nsia_registers"}}
 
 
 def test_error_raises_workflow_api_error(monkeypatch):
