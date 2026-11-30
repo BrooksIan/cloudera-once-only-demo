@@ -101,6 +101,17 @@ tasks:
     short_summary: Install Python dependencies for the demo.
 
   - type: run_session
+    name: Preflight doctor
+    script: 5_session-doctor/doctor.py
+    kernel: python3
+    cpu: 2
+    memory: 8
+    short_summary: >-
+      One-pass health check: env vars, key fingerprint and probe, library
+      visibility, worker SDK imports, workflow deployment status, and the
+      HiveServer2 JWT when configured. Fails loudly on critical problems.
+
+  - type: run_session
     name: Upload fixtures to library
     script: 1_session-upload-kit/upload_kit.py
     kernel: python3
@@ -133,6 +144,20 @@ tasks:
       Long-running Streamlit application on the workspace application port.
       Includes the live agent console with scope-enforced tools, the field
       reuse-scope registry viewer, and the append-only audit trail.
+
+  - type: start_application
+    name: Workflow worker
+    subdomain: once-only-worker
+    script: 6_app-workflow-worker/launch_worker.py
+    kernel: python3
+    cpu: 2
+    memory: 8
+    short_summary: >-
+      Dedicated long-running Mistral workflow worker: keeps the
+      once-only-register-loader deployment live (self-registers and
+      executes workflow runs) and restarts it automatically if it exits.
+      The workflow is executable only while this worker (or the console's
+      worker) is polling.
 
   - type: create_model
     name: once-only-endpoint

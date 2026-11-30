@@ -15,14 +15,26 @@ every retrieval, pre-fill, discrepancy, and refusal is audited.
 
 1. **Install dependencies** — installs `requirements.txt` (console deps plus
    the worker SDK, which now runs in-container).
-2. **Upload fixtures to library** — verifies Mistral connectivity and uploads
-   the demo fixtures (idempotent).
-3. **Register Mistral workflow** (`4_session-register-workflow/register_workflow.py`)
+2. **Preflight doctor** (`5_session-doctor/doctor.py`) — one-pass health
+   check with a pass/fail table: env vars, key fingerprint + probe, library
+   visibility, worker SDK imports, workflow deployment status, and the
+   HiveServer2 JWT when configured. Critical failures exit non-zero; run
+   this first whenever anything looks wrong. Log: `outputs/step2-doctor.log`.
+3. **Upload fixtures to library** — verifies Mistral connectivity and uploads
+   the demo fixtures (idempotent, parallel, one retry per document).
+4. **Register Mistral workflow** (`4_session-register-workflow/register_workflow.py`)
    — starts the worker SDK inside this container, which self-registers the
    `once-only-register-loader` workflow with the Mistral platform and blocks
-   until the deployment `deployment-once-only-register-loader` is live.
-   Re-run any time; safe after AMP restarts. Log: `outputs/step3-register-workflow.log`.
-4. **Demo console** (application) and **once-only-endpoint** (model).
+   until the deployment is live. Re-run any time; safe after AMP restarts.
+   Log: `outputs/step3-register-workflow.log`.
+5. **Demo console** (application) and **once-only-endpoint** (model).
+6. **Workflow worker** (application, `6_app-workflow-worker/launch_worker.py`)
+   — dedicated long-running worker with its own restart loop. **Keep this
+   application running during demos**: the workflow is executable only while
+   a worker is polling, and the platform reaps the deployment when none is.
+   The console also runs a supervisor that restarts its own worker every 60s
+   if the workflow loses its polling worker, so the demo survives worker
+   loss in either place. Logs: `outputs/worker-app.log`, `outputs/worker_process.log`.
 
 If a workflow execution fails with "Workflow not found" or 404, the worker
 is not running: re-run session 3, or press "Register workflow now" on the

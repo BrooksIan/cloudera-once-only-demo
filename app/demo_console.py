@@ -22,8 +22,10 @@ import workflows_api  # noqa: E402
 import workflow_registrar  # noqa: E402
 from once_only import agent, audit, registry, tools_core  # noqa: E402
 
-# Register the Mistral workflow app at launch (background thread, idempotent).
-workflow_registrar.auto_register_if_needed()
+# Keep the Mistral workflow live: a background supervisor thread checks
+# worker liveness every 60s and restarts the worker when needed. Idempotent
+# across Streamlit reruns; also self-heals on tab render (see Environment).
+workflow_registrar.start_supervisor()
 
 RUNBOOK = REPO_ROOT / "docs" / "demo-runbook.md"
 

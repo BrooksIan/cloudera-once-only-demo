@@ -203,6 +203,55 @@ def current_state() -> dict:
         return dict(_state)
 
 
+_supervisor_started = False
+
+
+def start_supervisor(interval_s: float = 60.0, retry_cooldown_s: float = 300.0) -> None:
+    """Start a background thread that keeps the workflow live.
+
+    Every interval it checks registration_status(); if the deployment is
+    missing or has no polling worker (and no attempt is already running),
+    it starts the worker. After a failed attempt it cools down before
+    retrying. Safe to call repeatedly: only the first call in the process
+    starts the thread (Streamlit reruns call this on every script run).
+    """
+    global _supervisor_started
+    with _state_lock:
+        if _supervisor_started:
+            return
+        _supervisor_started = True
+
+    def _loop() -> None:
+        _log("supervisor started (periodic worker liveness check)")
+        while True:
+            try:
+                status = registration_status()
+                if status["state"] != "active":
+                    with _state_lock:
+                        phase = _state["phase"]
+                    if phase not in ("starting",):
+                        _log(f"supervisor: workflow not live ({status['state']}) - starting worker")
+                        auto_register_if_needed(force=True)
+                        # let the attempt finish before checking again
+                        deadline = time.time() + 150
+                        while time.time() < deadline:
+                            with _state_lock:
+                                phase = _state["phase"]
+                            if phase != "starting":
+                                break
+                            time.sleep(5)
+                        with _state_lock:
+                            phase = _state["phase"]
+                        if phase == "failed":
+                            _log(f"supervisor: attempt failed, cooling down {retry_cooldown_s:.0f}s")
+                            time.sleep(retry_cooldown_s)
+            except Exception as error:  # noqa: BLE001
+                _log(f"supervisor error: {error}")
+            time.sleep(interval_s)
+
+    threading.Thread(target=_loop, name="workflow-supervisor", daemon=True).start()
+
+
 def wait_for_registration(timeout: float = 180.0, start_if_needed: bool = True) -> dict:
     """Blocking helper for notebooks: ensure the workflow is registered.
 
