@@ -96,20 +96,24 @@ def registration_status() -> dict:
 
 def worker_env() -> dict:
     env = os.environ.copy()
-    # APPEND to the inherited PYTHONPATH rather than replacing it: CML engines
-    # inject /opt/cmladdons/python/site-packages (wrapt and other addon deps)
-    # via PYTHONPATH, and dropping it breaks the worker's import chain.
+    # APPEND to the inherited PYTHONPATH rather than replacing it, but EXCLUDE
+    # /opt/cmladdons/python/site-packages: CML engines put addon packages there
+    # (wrapt among them), but the directory also ships an old typing_extensions
+    # that shadows the user-site copy and breaks temporalio on Python 3.13
+    # ("attribute '__default__' of 'typing.ParamSpec' objects is not writable").
+    # wrapt is force-installed into the user site by Step 1 instead.
+    inherited = os.environ.get("PYTHONPATH", "")
+    skip = {"/opt/cmladdons/python/site-packages"}
     paths = [
         str(REPO_ROOT / "mistral-workflow" / "apps" / "worker" / "src"),
         str(REPO_ROOT / "mistral-workflow" / "packages" / "py" / "env" / "src"),
         str(REPO_ROOT / "mistral-workflow" / "packages" / "py" / "utils" / "src"),
     ]
-    cml_addons = "/opt/cmladdons/python/site-packages"
-    if os.path.isdir(cml_addons):
-        paths.append(cml_addons)
-    inherited = os.environ.get("PYTHONPATH", "")
     if inherited:
-        paths.extend(p for p in inherited.split(os.pathsep) if p and p not in paths)
+        paths.extend(
+            p for p in inherited.split(os.pathsep)
+            if p and p not in paths and os.path.realpath(p) not in skip
+        )
     env["PYTHONPATH"] = os.pathsep.join(dict.fromkeys(paths))
     env["MISTRAL_API_KEY"] = os.environ.get("MISTRAL_API_KEY", "")
     env["MISTRAL_BASE_URL"] = base_url()

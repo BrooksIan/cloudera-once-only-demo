@@ -114,6 +114,19 @@ def _try(pip, extra):
     return False
 
 
+def _ensure_wrapt_user_site(pip):
+    """Force wrapt into the user site-packages.
+
+    CML engines expose an old wrapt via /opt/cmladdons/python/site-packages, so
+    pip sees the requirement as satisfied and skips it - but the worker spawn
+    excludes that path (its old typing_extensions breaks temporalio), and then
+    wrapt is missing and the worker crash-loops. --no-deps: wrapt has none.
+    """
+    result = _run(pip + ["install", "--user", "--force-reinstall", "--no-deps",
+                         "wrapt>=1.7,<3.0.0"])
+    return result.returncode == 0
+
+
 def main():
     _tee(f"=== Step 1 start - {sys.executable} ({sys.version.split()[0]}) ===")
     if not REQUIREMENTS.is_file():
@@ -122,12 +135,14 @@ def main():
 
     pip = _pip_prefix()
     if pip and _try(pip, []):
+        _ensure_wrapt_user_site(pip)
         _tee("Step 1 complete (runtime environment).")
         return 0
 
     if pip:
         _tee("Base-environment install failed - retrying into the user site (--user).")
         if _try(pip, ["--user"]):
+            _ensure_wrapt_user_site(pip)
             _tee("Step 1 complete (user site-packages; visible to all project sessions).")
             return 0
 
