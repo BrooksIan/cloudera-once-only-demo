@@ -137,12 +137,20 @@ def _worker_thread() -> None:
             if process.poll() is not None:
                 raise RuntimeError(f"worker process exited with code {process.returncode}")
             status = registration_status()
-            if status["state"] in ("active", "registered"):
+            # Only "active" counts: "registered" (deployment exists, zero
+            # workers polling) still 404s on execute.
+            if status["state"] == "active":
                 _log(f"registration succeeded: {status['detail']}")
                 with _state_lock:
                     _state["phase"] = "registered"
                 return
             time.sleep(5)
+        current = registration_status()
+        if current["state"] == "registered":
+            raise RuntimeError(
+                "worker started but never began polling the deployment "
+                "(deployment registered, 0 active workers) - check the worker process logs"
+            )
         raise RuntimeError("timed out waiting for workflow registration (worker may still be connecting)")
     except Exception as error:  # noqa: BLE001
         _log(f"registration failed: {error}")

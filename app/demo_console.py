@@ -163,7 +163,13 @@ with tabs[0]:
     if reg_status["state"] == "active":
         st.success(f"Workflow '{workflow_registrar.WORKFLOW_NAME}' is registered and live (worker polling).")
     elif reg_status["state"] == "registered":
-        st.info("Workflow is registered, but no worker is polling it right now. Run the registration step again if executions stall.")
+        # Deployment exists but no worker is polling it: executions would 404.
+        # Self-heal by starting the worker in this session right away.
+        if phase != "starting":
+            workflow_registrar.auto_register_if_needed(force=True)
+            st.info("Workflow is registered, but no worker was polling it. Starting the worker in this session now - executions work once it connects (usually under a minute).")
+        else:
+            st.info("Worker is connecting to the platform. Executions work once the deployment reports an active worker.")
     elif phase == "starting":
         st.info("Registration in progress: the worker SDK is connecting to the platform. The workflow becomes executable once the deployment is live - typically under a minute.")
     elif phase == "failed":
