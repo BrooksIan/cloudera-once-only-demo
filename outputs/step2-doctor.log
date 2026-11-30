@@ -1,0 +1,19 @@
+=== Doctor start - 2026-11-30 10:54:52 ===
+  [PASS] environment variables: MISTRAL_API_KEY=08Kt...OS (len 32), MISTRAL_BASE_URL=https://api.mistral.cloudera-applied-ai.com
+  [PASS] key source: session environment (project env vars, captured at session boot)
+  [PASS] key accepted: HTTP 200 - accepted
+  [PASS] library visibility: 9 libraries visible
+  [PASS] worker SDK imports: worker.entrypoints.worker + worker.workflows
+  [WARN] workflow deployment: deployment-once-only-register-loader: registered - deployment exists but no active worker is polling it
+  [PASS] HiveServer2 (SQL backend): not configured (ONCE_ONLY_HS2_JDBC_URL / ONCE_ONLY_HS2_JWT unset) - library backend only
+
+CHECK                           RESULT  DETAIL
+environment variables           PASS    MISTRAL_API_KEY=08Kt...OS (len 32), MISTRAL_BASE_URL=https://api.mistral.cloudera-applied-ai.com
+key source                      PASS    session environment (project env vars, captured at session boot)
+key accepted                    PASS    HTTP 200 - accepted
+library visibility              PASS    9 libraries visible
+worker SDK imports              PASS    worker.entrypoints.worker + worker.workflows
+workflow deployment             WARN    deployment-once-only-register-loader: registered - deployment exists but no active worker is polling it
+HiveServer2 (SQL backend)       PASS    not configured (ONCE_ONLY_HS2_JDBC_URL / ONCE_ONLY_HS2_JWT unset) - library backend only
+
+DOCTOR: all critical checks passed (1 warning(s)).
