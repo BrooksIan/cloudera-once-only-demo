@@ -18,6 +18,7 @@
 #
 # ###########################################################################
 
+import os
 import shutil
 import subprocess
 import sys
@@ -64,9 +65,28 @@ def _run(cmd, **kwargs):
 
 
 def _smoke(python):
+    """Import probe covering BOTH the console stack and the worker SDK chain.
+
+    The worker runs in-container (AMP Step 5 / console supervisor), so a
+    missing transitive dep must fail here - naming the module - rather than
+    crash-looping in the worker application later.
+    """
+    worker_src = ROOT / "mistral-workflow" / "apps" / "worker" / "src"
+    env_src = ROOT / "mistral-workflow" / "packages" / "py" / "env" / "src"
+    utils_src = ROOT / "mistral-workflow" / "packages" / "py" / "utils" / "src"
+    env = os.environ.copy()
+    existing = env.get("PYTHONPATH")
+    env["PYTHONPATH"] = os.pathsep.join(
+        [str(worker_src), str(env_src), str(utils_src)] + ([existing] if existing else [])
+    )
     probe = subprocess.run(
-        [python, "-c", "import httpx, streamlit, yaml; print('deps OK')"],
-        capture_output=True, text=True,
+        [python, "-c",
+         "import httpx, streamlit, yaml; "
+         "import mistralai.workflows; "
+         "import mistralai_capabilities.workflows; "
+         "import temporalio, wrapt; "
+         "print('deps OK')"],
+        capture_output=True, text=True, env=env,
     )
     _tee((probe.stdout or probe.stderr).strip())
     return probe.returncode == 0

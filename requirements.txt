@@ -15,5 +15,12 @@ mistralai>=3.6.0,<4.0.0
 mistralai-workflows[mistralai]>=4.0.0,<5.0.0
 structlog>=25.5.0
 pydantic>=2.14.1
+# Transitive deps of the SDK chain that must be present for the worker to
+# even import (opentelemetry-instrumentation -> wrapt). Declared explicitly
+# after wrapt went missing in a CML user-site install and the worker crashed
+# at import time, restart-looping for its trouble.
+wrapt>=1.7,<3.0.0
+opentelemetry-instrumentation-httpx>=0.60b1
+temporalio>=1.35.0
 # HiveServer2 access for the register loader (Knox-fronted CDW, JWT auth).
 impyla>=0.10
