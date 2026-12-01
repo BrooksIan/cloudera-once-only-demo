@@ -4,19 +4,27 @@ Reads the NSIA registers for a case, applies fixed eligibility rules
 (never an LLM), writes the determination to nsia_register_decisions
 (append-only decision log) and returns the outcome with per-rule reasons.
 
+The blocking HiveServer2 work runs as a Temporal ACTIVITY (module-level
+function decorated with @workflows.activity) - workflow bodies run on a
+deterministic event loop that forbids threads, so asyncio.to_thread in a
+workflow body raises NotImplementedError (PROVEN 2026-12-01).
+
 Proven patterns baked in (2026-12-01):
 - impyla JWT auth requires auth_mechanism="JWT" (NOSASL + jwt raises)
 - connect to database="default": impyla runs USE <db> on cursor creation
 - Hive syntax: STORED BY ICEBERG (not STORED AS ICEBERG)
-- hard timeouts: 60s socket, 300s wall clock around the whole activity
+- hard timeouts: 60s socket, 300s activity start_to_close
 """
 
+from __future__ import annotations
+
+import datetime
 from typing import Optional
 
 from pydantic import BaseModel, ConfigDict
 
 import mistralai.workflows as workflows
-from mistralai.workflows import workflow
+from mistralai.workflows import activity, workflow
 
 
 class DecisionInput(BaseModel):
@@ -150,103 +158,135 @@ def evaluate_rules(registers: dict, declared_income_eur: Optional[int]) -> dict:
     }
 
 
+def _decide_blocking(
+    jdbc_url: str,
+    jwt: str,
+    case_id: str,
+    database: str,
+    declared_income_eur: Optional[int],
+    requested_by: str,
+) -> dict:
+    """Blocking HiveServer2 work; runs on a worker thread via to_thread."""
+    from impala.dbapi import connect
+
+    db = database
+    # Hive escapes single quotes with a backslash (not ANSI '') - used in the
+    # SELECT filters below; the INSERT path goes through hive_str().
+    case_id = str(case_id).replace("\\", "\\\\").replace("'", "\\'")
+    host_part = jdbc_url.split("//", 1)[1].split(";", 1)[0]
+    path = jdbc_url.split("httpPath=")[-1].split(";")[0] if "httpPath=" in jdbc_url else "cliservice"
+    host, _, port = host_part.partition(":")
+
+    conn = connect(
+        host=host, port=int(port or 443), database="default",
+        use_http_transport=True, http_path=path, use_ssl=True,
+        auth_mechanism="JWT", jwt=jwt, retries=3,
+        timeout=60,
+    )
+    try:
+        cursor = conn.cursor()
+        cursor.execute(f"CREATE TABLE IF NOT EXISTS {db}.nsia_register_decisions (\n"
+                       "  case_id STRING, decision STRING, rule_version STRING,\n"
+                       "  declared_income_eur STRING, register_income_eur STRING,\n"
+                       "  reasons STRING, requested_by STRING, decided_at STRING\n"
+                       ") STORED BY ICEBERG")
+
+        def one(query: str) -> dict:
+            cursor.execute(query)
+            row = cursor.fetchone()
+            if not row:
+                return {}
+            # Hive qualifies SELECT * columns ("table.col") - strip the prefix
+            cols = [d[0].rsplit(".", 1)[-1] for d in cursor.description]
+            return dict(zip(cols, row))
+
+        registers = {
+            "residency": one(
+                f"SELECT * FROM {db}.nsia_register_residency "
+                f"WHERE case_id = '{case_id}' ORDER BY as_of_date DESC LIMIT 1"),
+            "payroll": one(
+                f"SELECT * FROM {db}.nsia_register_payroll "
+                f"WHERE case_id = '{case_id}' ORDER BY as_of_date DESC LIMIT 1"),
+            "child_benefit": one(
+                f"SELECT * FROM {db}.nsia_register_child_benefit "
+                f"WHERE case_id = '{case_id}' ORDER BY as_of_date DESC LIMIT 1"),
+        }
+
+        outcome = evaluate_rules(registers, declared_income_eur)
+        if not any([*outcome["reasons"].values()]):
+            raise RuntimeError(f"case '{case_id}' not found in any register")
+
+        import json
+        from datetime import datetime, timezone
+
+        reasons_json = json.dumps(outcome["reasons"])
+        decided_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        facts = outcome["facts"]
+
+        def hive_str(value: str) -> str:
+            # Hive escapes single quotes with a backslash, not ANSI ''
+            return str(value).replace("\\", "\\\\").replace("'", "\\'")
+
+        cursor.execute(
+            f"INSERT INTO {db}.nsia_register_decisions "
+            "(case_id, decision, rule_version, declared_income_eur, "
+            " register_income_eur, reasons, requested_by, decided_at) VALUES ("
+            f"'{hive_str(case_id)}', '{outcome['decision']}', '{RULE_VERSION}', "
+            f"'{declared_income_eur if declared_income_eur is not None else ''}', "
+            f"'{facts['register_income_eur'] if facts['register_income_eur'] is not None else ''}', "
+            f"'{hive_str(reasons_json)}', "
+            f"'{hive_str(requested_by)}', '{decided_at}')"
+        )
+
+        return {
+            "status": "ok",
+            "case_id": case_id,
+            "decision": outcome["decision"],
+            "reasons": outcome["reasons"],
+            "facts": facts,
+            "rule_version": RULE_VERSION,
+            "decided_at": decided_at,
+            "decision_log": f"{db}.nsia_register_decisions",
+        }
+    finally:
+        if conn:
+            conn.close()
+
+
+@activity(
+    start_to_close_timeout=datetime.timedelta(seconds=300),
+    # The decision INSERT is append-only; retries would duplicate rows, so
+    # allow exactly one attempt.
+    retry_policy_max_attempts=1,
+)
+async def decide_application_activity(
+    jdbc_url: str,
+    jwt: str,
+    case_id: str,
+    database: str = "nsia_registers",
+    declared_income_eur: Optional[int] = None,
+    requested_by: str = "citizen-application",
+) -> dict:
+    # to_thread is allowed here (activities run on the worker's real event
+    # loop) - the deterministic-sandbox thread ban only applies to workflow
+    # bodies, which is what bit us before.
+    import asyncio
+
+    return await asyncio.to_thread(
+        _decide_blocking,
+        jdbc_url, jwt, case_id, database, declared_income_eur, requested_by,
+    )
+
+
 @workflow.define(name="once-only-eligibility")
 class EligibilityDecisionWorkflow:
     @workflow.entrypoint
     async def run(self, params: DecisionInput) -> dict:
-        import asyncio
-
-        try:
-            return await asyncio.wait_for(
-                asyncio.to_thread(self._process, params), timeout=300
-            )
-        except asyncio.TimeoutError:
-            raise RuntimeError(
-                "eligibility decision timed out after 300s - HiveServer2 connect "
-                "or query hung (check jwt validity and ONCE_ONLY_HS2_JDBC_URL)"
-            )
-
-    # -- register read + rule evaluation + decision write -------------------
-
-    def _process(self, params: DecisionInput) -> dict:
-        from impala.dbapi import connect
-
-        db = params.database
-        case_id = params.case_id.replace("'", "''")
-        host_part = params.jdbc_url.split("//", 1)[1].split(";", 1)[0]
-        path = params.jdbc_url.split("httpPath=")[-1].split(";")[0] if "httpPath=" in params.jdbc_url else "cliservice"
-        host, _, port = host_part.partition(":")
-
-        conn = connect(
-            host=host, port=int(port or 443), database="default",
-            use_http_transport=True, http_path=path, use_ssl=True,
-            auth_mechanism="JWT", jwt=params.jwt, retries=3,
-            timeout=60,
+        return await decide_application_activity(
+            jdbc_url=params.jdbc_url,
+            jwt=params.jwt,
+            case_id=params.case_id,
+            database=params.database,
+            declared_income_eur=params.declared_income_eur,
+            requested_by=params.requested_by,
         )
-        try:
-            cursor = conn.cursor()
-            cursor.execute(f"CREATE TABLE IF NOT EXISTS {db}.nsia_register_decisions (\n"
-                           "  case_id STRING, decision STRING, rule_version STRING,\n"
-                           "  declared_income_eur STRING, register_income_eur STRING,\n"
-                           "  reasons STRING, requested_by STRING, decided_at STRING\n"
-                           ") STORED BY ICEBERG")
-
-            def one(query: str) -> dict:
-                cursor.execute(query)
-                row = cursor.fetchone()
-                if not row:
-                    return {}
-                # Hive qualifies SELECT * columns ("table.col") - strip the prefix
-                cols = [d[0].rsplit(".", 1)[-1] for d in cursor.description]
-                return dict(zip(cols, row))
-
-            registers = {
-                "residency": one(
-                    f"SELECT * FROM {db}.nsia_register_residency "
-                    f"WHERE case_id = '{case_id}' ORDER BY as_of_date DESC LIMIT 1"),
-                "payroll": one(
-                    f"SELECT * FROM {db}.nsia_register_payroll "
-                    f"WHERE case_id = '{case_id}' ORDER BY as_of_date DESC LIMIT 1"),
-                "child_benefit": one(
-                    f"SELECT * FROM {db}.nsia_register_child_benefit "
-                    f"WHERE case_id = '{case_id}' ORDER BY as_of_date DESC LIMIT 1"),
-            }
-
-            outcome = evaluate_rules(registers, params.declared_income_eur)
-            if not any([*outcome["reasons"].values()]):
-                raise RuntimeError(f"case '{params.case_id}' not found in any register")
-
-            import json
-            from datetime import datetime, timezone
-
-            reasons_json = json.dumps(outcome["reasons"])
-            decided_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-            facts = outcome["facts"]
-
-            def hive_str(value: str) -> str:
-                # Hive escapes single quotes with a backslash, not ANSI ''
-                return str(value).replace("\\", "\\\\").replace("'", "\\'")
-
-            cursor.execute(
-                f"INSERT INTO {db}.nsia_register_decisions "
-                "(case_id, decision, rule_version, declared_income_eur, "
-                " register_income_eur, reasons, requested_by, decided_at) VALUES ("
-                f"'{hive_str(case_id)}', '{outcome['decision']}', '{RULE_VERSION}', "
-                f"'{params.declared_income_eur if params.declared_income_eur is not None else ''}', "
-                f"'{facts['register_income_eur'] if facts['register_income_eur'] is not None else ''}', "
-                f"'{hive_str(reasons_json)}', "
-                f"'{hive_str(params.requested_by)}', '{decided_at}')"
-            )
-
-            return {
-                "status": "ok",
-                "case_id": params.case_id,
-                "decision": outcome["decision"],
-                "reasons": outcome["reasons"],
-                "facts": facts,
-                "rule_version": RULE_VERSION,
-                "decided_at": decided_at,
-                "decision_log": f"{db}.nsia_register_decisions",
-            }
-        finally:
-            conn.close()
