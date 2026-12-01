@@ -53,12 +53,15 @@ tabs = st.tabs(["Environment", "Library", "Scope registry", "Agent console", "Ru
 
 with tabs[0]:
     st.subheader("Deployment connectivity")
-    st.table({
-        "MISTRAL_BASE_URL": os.environ.get("MISTRAL_BASE_URL", "MISSING"),
-        "MISTRAL_API_KEY": "configured" if os.environ.get("MISTRAL_API_KEY") else "MISSING",
-        "MISTRAL_MODEL": MODEL,
-        "DEMO_LIBRARY_NAME": DEMO_LIBRARY,
-    })
+    _cfg_rows = [
+        {"Setting": "MISTRAL_BASE_URL", "Value": os.environ.get("MISTRAL_BASE_URL", "MISSING"),
+         "Status": "OK" if os.environ.get("MISTRAL_BASE_URL") else "MISSING"},
+        {"Setting": "MISTRAL_API_KEY", "Value": "(configured)" if os.environ.get("MISTRAL_API_KEY") else "MISSING",
+         "Status": "OK" if os.environ.get("MISTRAL_API_KEY") else "MISSING"},
+        {"Setting": "MISTRAL_MODEL", "Value": MODEL, "Status": "OK"},
+        {"Setting": "DEMO_LIBRARY_NAME", "Value": DEMO_LIBRARY, "Status": "OK"},
+    ]
+    st.dataframe(_cfg_rows, use_container_width=True, hide_index=True)
     if CONFIGURED:
         try:
             st.success(f"Connectivity OK - {len(api.list_libraries())} libraries visible to this key.")
@@ -66,6 +69,41 @@ with tabs[0]:
             st.error(f"Cannot reach the deployment: {str(error)[:300]}")
     else:
         st.warning("Set MISTRAL_BASE_URL and MISTRAL_API_KEY (AMP install or repo .env).")
+
+    st.subheader("Platform status")
+    reg_status = workflow_registrar.registration_status()
+    state = workflow_registrar.current_state()
+    phase = state.get("phase", "idle")
+    m1, m2, m3 = st.columns(3)
+    m1.metric("Workflow state", reg_status["state"])
+    m2.metric("Worker phase", phase)
+    m3.metric("Key", "configured" if os.environ.get("MISTRAL_API_KEY") else "MISSING")
+    if reg_status["state"] == "active":
+        st.success(f"Workflow '{workflow_registrar.WORKFLOW_NAME}' is registered and live (worker polling).")
+    elif reg_status["state"] == "registered":
+        # Deployment exists but no worker is polling it: executions would 404.
+        # Self-heal by starting the worker in this session right away.
+        if phase != "starting":
+            workflow_registrar.auto_register_if_needed(force=True)
+            st.info("Workflow is registered, but no worker was polling it. Starting the worker in this session now - executions work once it connects (usually under a minute).")
+        else:
+            st.info("Worker is connecting to the platform. Executions work once the deployment reports an active worker.")
+    elif phase == "starting":
+        st.info("Registration in progress: the worker SDK is connecting to the platform. The workflow becomes executable once the deployment is live - typically under a minute.")
+    elif phase == "failed":
+        st.error(f"Automatic registration failed: {state.get('error', 'see log')}")
+    else:
+        st.warning(f"Workflow not registered: {reg_status['detail']}")
+    if reg_status["state"] != "active" and phase != "starting":
+        if st.button("Register workflow now (start worker)"):
+            workflow_registrar.auto_register_if_needed(force=True)
+            st.rerun()
+    if workflow_registrar.LOG_PATH.is_file():
+        with st.expander("Registration log (outputs/workflow_registration.log)"):
+            st.code(workflow_registrar.LOG_PATH.read_text()[-3000:] or "(empty)")
+    if workflow_registrar.WORKER_LOG_PATH.is_file():
+        with st.expander("Worker process log (outputs/worker_process.log) - check here if the worker exits with code 1"):
+            st.code(workflow_registrar.WORKER_LOG_PATH.read_text()[-4000:] or "(empty)")
 
     st.subheader("Configure (large entry forms)")
     st.caption("Paste long values here - the AMP install dialog input is single-line and platform-fixed. Saved to the repo .env (gitignored) and picked up on reload.")
@@ -155,6 +193,18 @@ with tabs[0]:
                     st.rerun()
                 except Exception as error:  # noqa: BLE001
                     st.error(f"Status check failed: {str(error)[:300]}")
+            loader_result = execution_state.get("result")
+            if execution_state.get("status") in ("SUCCEEDED", "COMPLETED") and isinstance(loader_result, dict):
+                verification = loader_result.get("verification_rows", {})
+                if verification:
+                    st.dataframe(
+                        [{"Register table": table, "Rows": rows} for table, rows in verification.items()],
+                        use_container_width=True, hide_index=True,
+                    )
+                seeded = loader_result.get("seeded", [])
+                if seeded:
+                    st.caption(f"Seeded this run: {', '.join(seeded)}")
+                st.caption(f"Database: {loader_result.get('database')} - idempotent run, safe to repeat.")
             if st.button("Show result JSON"):
                 st.json(execution_state)
 
@@ -193,53 +243,42 @@ with tabs[0]:
         dec_result = dec_state.get("result")
         if dec_state.get("status") in ("SUCCEEDED", "COMPLETED") and isinstance(dec_result, dict):
             verdict = dec_result.get("decision", "?")
-            if verdict == "APPROVED":
-                st.success(f"Determination: APPROVED (rule version {dec_result.get('rule_version')})")
-            elif verdict == "CONDITIONAL":
-                st.warning(f"Determination: CONDITIONAL (rule version {dec_result.get('rule_version')})")
-            else:
-                st.error(f"Determination: {verdict} (rule version {dec_result.get('rule_version')})")
+            facts = dec_result.get("facts", {})
+            f1, f2, f3, f4 = st.columns(4)
+            f1.metric("Determination", verdict)
+            f2.metric("Register income", f"EUR {facts.get('register_income_eur', '-')}" if facts.get("register_income_eur") else "-")
+            f3.metric("Declared income", f"EUR {facts.get('declared_income_eur', '-')}" if facts.get("declared_income_eur") is not None else "-")
+            f4.metric("Rule version", dec_result.get("rule_version", "-"))
+
             reasons = dec_result.get("reasons", {})
-            for label, items in (("Passed", reasons.get("passed", [])),
-                                 ("Conditions", reasons.get("conditions", [])),
-                                 ("Failures", reasons.get("failures", []))):
-                for item in items:
-                    st.markdown(f"- **{label}:** {item}")
+            rule_rows = []
+            outcome_rank = {"passed": 0, "conditions": 1, "failures": 2}
+            outcome_label = {"passed": "PASS", "conditions": "CONDITION", "failures": "FAIL"}
+            for bucket in ("passed", "conditions", "failures"):
+                for item in reasons.get(bucket, []):
+                    rule, _, detail = item.partition(": ")
+                    rule_rows.append({
+                        "Rule": rule, "Outcome": outcome_label[bucket],
+                        "Detail": detail, "_rank": outcome_rank[bucket],
+                    })
+            rule_rows.sort(key=lambda r: r["_rank"])
+            st.dataframe(
+                [{k: v for k, v in row.items() if not k.startswith("_")} for row in rule_rows],
+                use_container_width=True, hide_index=True,
+            )
+            import pandas as pd
+            counts = pd.DataFrame({
+                "Outcome": ["Passed", "Conditions", "Failures"],
+                "Rules": [len(reasons.get("passed", [])),
+                          len(reasons.get("conditions", [])),
+                          len(reasons.get("failures", []))],
+            }).set_index("Outcome")
+            if counts["Rules"].sum() > 0:
+                st.bar_chart(counts)
             st.caption(f"Appended to {dec_result.get('decision_log')} at {dec_result.get('decided_at')}")
         elif dec_result is not None:
             if st.button("Show decision result JSON", key="show_dec_json"):
                 st.json(dec_result)
-
-    st.subheader("Mistral workflow registration")
-    reg_status = workflow_registrar.registration_status()
-    state = workflow_registrar.current_state()
-    phase = state.get("phase", "idle")
-    if reg_status["state"] == "active":
-        st.success(f"Workflow '{workflow_registrar.WORKFLOW_NAME}' is registered and live (worker polling).")
-    elif reg_status["state"] == "registered":
-        # Deployment exists but no worker is polling it: executions would 404.
-        # Self-heal by starting the worker in this session right away.
-        if phase != "starting":
-            workflow_registrar.auto_register_if_needed(force=True)
-            st.info("Workflow is registered, but no worker was polling it. Starting the worker in this session now - executions work once it connects (usually under a minute).")
-        else:
-            st.info("Worker is connecting to the platform. Executions work once the deployment reports an active worker.")
-    elif phase == "starting":
-        st.info("Registration in progress: the worker SDK is connecting to the platform. The workflow becomes executable once the deployment is live - typically under a minute.")
-    elif phase == "failed":
-        st.error(f"Automatic registration failed: {state.get('error', 'see log')}")
-    else:
-        st.warning(f"Workflow not registered: {reg_status['detail']}")
-    if reg_status["state"] != "active" and phase != "starting":
-        if st.button("Register workflow now (start worker)"):
-            workflow_registrar.auto_register_if_needed(force=True)
-            st.rerun()
-    if workflow_registrar.LOG_PATH.is_file():
-        with st.expander("Registration log (outputs/workflow_registration.log)"):
-            st.code(workflow_registrar.LOG_PATH.read_text()[-3000:] or "(empty)")
-    if workflow_registrar.WORKER_LOG_PATH.is_file():
-        with st.expander("Worker process log (outputs/worker_process.log) - check here if the worker exits with code 1"):
-            st.code(workflow_registrar.WORKER_LOG_PATH.read_text()[-4000:] or "(empty)")
 
 with tabs[1]:
     st.subheader(f"Library: {DEMO_LIBRARY}")
@@ -249,10 +288,18 @@ with tabs[1]:
             if library is None:
                 st.info("Library not found - run the 'Upload kit to library' install session.")
             else:
-                for doc in api.list_documents(library["id"]):
-                    status = doc.get("processing_status", "?")
-                    color = "green" if status == "Completed" else "orange"
-                    st.markdown(f"- **{doc.get('name')}** - :{color}[{status}]")
+                documents = list(api.list_documents(library["id"]))
+                if documents:
+                    doc_rows = [{
+                        "Document": doc.get("name"),
+                        "Status": doc.get("processing_status", "?"),
+                    } for doc in documents]
+                    st.dataframe(doc_rows, use_container_width=True, hide_index=True)
+                    import pandas as pd
+                    status_counts = pd.DataFrame(doc_rows)["Status"].value_counts()
+                    st.bar_chart(status_counts)
+                else:
+                    st.info("Library exists but has no documents yet.")
         except Exception as error:  # noqa: BLE001
             st.error(f"Library listing failed: {str(error)[:300]}")
     else:
@@ -261,17 +308,24 @@ with tabs[1]:
 with tabs[2]:
     st.subheader("Once-only field reuse scope")
     summary = registry.scope_summary("childcare-subsidy-2026")
-    st.markdown(f"Registry version **{summary['registry_version']}** - purpose tag `{summary['purpose_tag']}`")
+    s1, s2, s3 = st.columns(3)
+    s1.metric("Registry version", summary["registry_version"])
+    s2.metric("Allowed fields", len(summary["allowed"]))
+    s3.metric("Denied domains", len(summary["denied_domains"]))
     col1, col2 = st.columns(2)
     with col1:
         st.markdown("**Allowed fields** (pre-fillable from registers)")
+        allowed_rows = []
         for f in summary["allowed"]:
             decision = registry.is_allowed("childcare-subsidy-2026", f)
-            st.markdown(f"- `{f}` from *{decision.source.register}*")
+            allowed_rows.append({"Field": f, "Source register": decision.source.register})
+        st.dataframe(allowed_rows, use_container_width=True, hide_index=True)
     with col2:
         st.markdown("**Denied domains** (typed refusal, logged)")
-        for domain in summary["denied_domains"]:
-            st.markdown(f"- `{domain}*`")
+        st.dataframe(
+            [{"Denied domain": f"{domain}*"} for domain in summary["denied_domains"]],
+            use_container_width=True, hide_index=True,
+        )
     st.info("These decisions are enforced in tool code (tools/once_only/registry.py), not in the prompt. The model can ask; only the registry decides.")
 
 with tabs[3]:
@@ -301,6 +355,21 @@ with tabs[3]:
                     with st.expander("Tool events (enforcement + audit)"):
                         for event in message["tool_events"]:
                             st.json(event)
+
+        with st.expander("Audit trail (append-only, audited tool attempts)"):
+            events = audit.tail(100)
+            if events:
+                st.dataframe([{
+                    "Time": event.get("ts", ""),
+                    "Actor": event.get("actor", ""),
+                    "Action": event.get("action", ""),
+                    "Case": event.get("case_id") or "-",
+                    "Outcome": event.get("outcome", ""),
+                    "Clause": event.get("clause") or "-",
+                } for event in reversed(events)],
+                    use_container_width=True, hide_index=True)
+            else:
+                st.caption("No audited events yet in this session.")
 
         with st.form("utterance_form", clear_on_submit=True):
             prompt = st.text_area(
