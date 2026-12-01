@@ -213,16 +213,27 @@ with tabs[0]:
         "Launches the once-only-eligibility workflow: reads the NSIA registers, "
         "applies deterministic versioned rules (never an LLM), appends the "
         "determination to nsia_register_decisions, and returns the outcome with "
-        "per-rule reasons. Takes under a minute."
+        "per-rule reasons. Usually under a minute; the first run after a "
+        "fresh workflow registration can take a few minutes while platform "
+        "workers pick up the latest code."
     )
     dec_case = st.text_input("Case ID", value="NSIA-CS-2026-0512", key="dec_case_id")
     dec_income = st.text_input(
         "Declared net monthly income (EUR, optional)", value="", key="dec_income"
     )
     dec_db = os.environ.get("ONCE_ONLY_HS2_DATABASE", "nsia_registers")
-    if st.button("Run eligibility decision (launch workflow)"):
+    dec_jdbc = os.environ.get("ONCE_ONLY_HS2_JDBC_URL", "")
+    dec_jwt = (os.environ.get("ONCE_ONLY_HS2_JWT") or os.environ.get("ONCE_ONLY_HS2_PASSWORD") or "").strip()
+    if not dec_jdbc or not dec_jwt:
+        st.info("Set ONCE_ONLY_HS2_JDBC_URL and ONCE_ONLY_HS2_JWT (Environment table above) to enable the decision workflow.")
+    elif st.button("Run eligibility decision (launch workflow)"):
         try:
-            payload = {"case_id": dec_case.strip(), "database": dec_db}
+            payload = {
+                "jdbc_url": dec_jdbc,
+                "jwt": dec_jwt,
+                "case_id": dec_case.strip(),
+                "database": dec_db,
+            }
             if dec_income.strip():
                 payload["declared_income_eur"] = int(dec_income.strip())
             execution = workflows_api.execute_workflow("once-only-eligibility", payload)
