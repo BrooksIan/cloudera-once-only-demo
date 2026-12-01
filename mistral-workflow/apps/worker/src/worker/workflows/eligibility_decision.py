@@ -196,7 +196,8 @@ class EligibilityDecisionWorkflow:
                 row = cursor.fetchone()
                 if not row:
                     return {}
-                cols = [d[0] for d in cursor.description]
+                # Hive qualifies SELECT * columns ("table.col") - strip the prefix
+                cols = [d[0].rsplit(".", 1)[-1] for d in cursor.description]
                 return dict(zip(cols, row))
 
             registers = {
@@ -221,15 +222,20 @@ class EligibilityDecisionWorkflow:
             reasons_json = json.dumps(outcome["reasons"])
             decided_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             facts = outcome["facts"]
+
+            def hive_str(value: str) -> str:
+                # Hive escapes single quotes with a backslash, not ANSI ''
+                return str(value).replace("\\", "\\\\").replace("'", "\\'")
+
             cursor.execute(
                 f"INSERT INTO {db}.nsia_register_decisions "
                 "(case_id, decision, rule_version, declared_income_eur, "
                 " register_income_eur, reasons, requested_by, decided_at) VALUES ("
-                f"'{case_id}', '{outcome['decision']}', '{RULE_VERSION}', "
+                f"'{hive_str(case_id)}', '{outcome['decision']}', '{RULE_VERSION}', "
                 f"'{params.declared_income_eur if params.declared_income_eur is not None else ''}', "
                 f"'{facts['register_income_eur'] if facts['register_income_eur'] is not None else ''}', "
-                f"'{reasons_json.replace(chr(39), chr(39) * 2)}', "
-                f"'{params.requested_by.replace(chr(39), chr(39) * 2)}', '{decided_at}')"
+                f"'{hive_str(reasons_json)}', "
+                f"'{hive_str(params.requested_by)}', '{decided_at}')"
             )
 
             return {

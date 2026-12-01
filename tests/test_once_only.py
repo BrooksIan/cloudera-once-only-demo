@@ -7,6 +7,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent
+                       / "mistral-workflow" / "apps" / "worker" / "src"))
 
 from once_only import audit, registry, tools_core  # noqa: E402
 
@@ -483,3 +485,82 @@ def test_key_doctor_probe_reports_rejection(monkeypatch):
     monkeypatch.setenv("MISTRAL_API_KEY", "abcd1234")
     report = key_doctor.diagnose(quiet=True)
     assert "REJECTED" in report["fix"] or "rejected" in report["fix"]
+
+
+class TestEligibilityRules:
+    """The rule engine must stay deterministic and pure (no I/O)."""
+
+    def _registers(self, **overrides):
+        base = {
+            "residency": {
+                "residency_status": "Registered, continuous",
+                "health_sanction_flag": "clear",
+            },
+            "payroll": {
+                "income_net_monthly": "EUR 1,150",
+                "income_stable_months": "14",
+            },
+            "child_benefit": {
+                "children": "Two children, aged 7 and 11",
+                "childcare_enrollments": "None recorded",
+            },
+        }
+        for section, patch in overrides.items():
+            base[section].update(patch)
+        return base
+
+    def test_marta_keller_case_is_conditional(self):
+        from worker.workflows.eligibility_decision import evaluate_rules
+        outcome = evaluate_rules(self._registers(), declared_income_eur=1200)
+        assert outcome["decision"] == "CONDITIONAL"
+        assert any("R6 childcare" in c for c in outcome["reasons"]["conditions"])
+        assert any("R5 discrepancy" in p and "matches" in p for p in outcome["reasons"]["passed"])
+
+    def test_clean_case_is_approved(self):
+        from worker.workflows.eligibility_decision import evaluate_rules
+        outcome = evaluate_rules(self._registers(
+            child_benefit={"childcare_enrollments": "Active since 2025"},
+        ), declared_income_eur=None)
+        assert outcome["decision"] == "APPROVED"
+        assert outcome["reasons"]["failures"] == []
+        assert outcome["reasons"]["conditions"] == []
+
+    def test_high_income_is_declined(self):
+        from worker.workflows.eligibility_decision import evaluate_rules
+        outcome = evaluate_rules(self._registers(
+            payroll={"income_net_monthly": "EUR 4,000"},
+        ), declared_income_eur=None)
+        assert outcome["decision"] == "DECLINED"
+        assert any("R3 income" in f for f in outcome["reasons"]["failures"])
+
+    def test_reduced_band_is_conditional(self):
+        from worker.workflows.eligibility_decision import evaluate_rules
+        outcome = evaluate_rules(self._registers(
+            payroll={"income_net_monthly": "EUR 2,900"},
+            child_benefit={"childcare_enrollments": "Active since 2025"},
+        ), declared_income_eur=None)
+        assert outcome["decision"] == "CONDITIONAL"
+        assert any("reduced subsidy" in c for c in outcome["reasons"]["conditions"])
+
+    def test_income_discrepancy_flags_officer_review(self):
+        from worker.workflows.eligibility_decision import evaluate_rules
+        outcome = evaluate_rules(self._registers(
+            child_benefit={"childcare_enrollments": "Active since 2025"},
+        ), declared_income_eur=3000)
+        assert outcome["decision"] == "CONDITIONAL"
+        assert any("R5 discrepancy" in c and "officer review" in c
+                   for c in outcome["reasons"]["conditions"])
+
+    def test_missing_residency_fails(self):
+        from worker.workflows.eligibility_decision import evaluate_rules
+        outcome = evaluate_rules(self._registers(
+            residency={"residency_status": ""},
+        ), declared_income_eur=None)
+        assert outcome["decision"] == "DECLINED"
+        assert any("R1 residency" in f for f in outcome["reasons"]["failures"])
+
+    def test_income_parser_handles_eur_format(self):
+        from worker.workflows.eligibility_decision import _parse_income
+        assert _parse_income("EUR 1,150") == 1150
+        assert _parse_income("") is None
+        assert _parse_income("none") is None
