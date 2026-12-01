@@ -114,6 +114,31 @@ TOOL_SCHEMAS = [
             "parameters": {"type": "object", "properties": {}, "required": []},
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "decide_application",
+            "description": (
+                "Run the once-only-eligibility Mistral workflow: applies DETERMINISTIC "
+                "versioned eligibility rules to the NSIA registers, logs the "
+                "determination to the Iceberg decision log, and returns the outcome "
+                "with per-rule reasons. Takes under a minute; tell the applicant it "
+                "is processing. The decision is rule-based and subject to officer "
+                "review - present it as a draft determination, never as a final ruling."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "case_id": {"type": "string"},
+                    "declared_income_eur": {
+                        "type": "integer",
+                        "description": "net monthly income in EUR as declared by the applicant",
+                    },
+                },
+                "required": ["case_id"],
+            },
+        },
+    },
 ]
 
 
@@ -131,7 +156,7 @@ Rules you MUST follow:
 3. Ask the applicant to confirm the declared purpose before values are used.
 4. If a register value is stale or conflicts with another source, run check_discrepancy, surface BOTH values, and request documentation for the stale item ONLY via request_missing_document.
 5. Never request fields outside the allowed list: {allowed}. Requests for anything else are refused by the tool layer; do not argue, apologize once, and continue with what is permitted.
-6. Never claim a decision: you pre-fill and draft; the officer decides.
+6. Draft decisions are rule-based, never yours: after pre-fill, you may run decide_application (tell the applicant it takes under a minute), then present the returned outcome with EVERY per-rule reason, the rule version, and the note that an officer reviews the determination. Never claim a final ruling.
 
 Answer in clear plain language suitable for showing to an agency officer.""".strip()
 
@@ -199,6 +224,11 @@ def run_agent(user_message: str, backend, history: list | None = None) -> dict:
                 )
             elif name == "start_register_load":
                 result = tools_core.start_register_load()
+            elif name == "decide_application":
+                result = tools_core.decide_application(
+                    arguments["case_id"],
+                    arguments.get("declared_income_eur"),
+                )
             else:
                 result = {"status": "denied", "clause": "unknown-tool", "reason": f"no tool {name}"}
             tool_events.append({"tool": name, "arguments": arguments, "result": result})

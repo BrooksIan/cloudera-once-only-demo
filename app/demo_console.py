@@ -158,6 +158,58 @@ with tabs[0]:
             if st.button("Show result JSON"):
                 st.json(execution_state)
 
+    st.subheader("Phase 3 eligibility decision (Mistral workflow)")
+    st.caption(
+        "Launches the once-only-eligibility workflow: reads the NSIA registers, "
+        "applies deterministic versioned rules (never an LLM), appends the "
+        "determination to nsia_register_decisions, and returns the outcome with "
+        "per-rule reasons. Takes under a minute."
+    )
+    dec_case = st.text_input("Case ID", value="NSIA-CS-2026-0512", key="dec_case_id")
+    dec_income = st.text_input(
+        "Declared net monthly income (EUR, optional)", value="", key="dec_income"
+    )
+    dec_db = os.environ.get("ONCE_ONLY_HS2_DATABASE", "nsia_registers")
+    if st.button("Run eligibility decision (launch workflow)"):
+        try:
+            payload = {"case_id": dec_case.strip(), "database": dec_db}
+            if dec_income.strip():
+                payload["declared_income_eur"] = int(dec_income.strip())
+            execution = workflows_api.execute_workflow("once-only-eligibility", payload)
+            st.session_state["decision_execution"] = execution
+            st.success(f"Workflow launched: execution {execution.get('execution_id')}")
+        except Exception as error:  # noqa: BLE001
+            st.error(f"Workflow launch failed: {str(error)[:300]}")
+    dec_state = st.session_state.get("decision_execution")
+    if dec_state:
+        dec_id = dec_state.get("execution_id")
+        st.markdown(f"Execution: `{dec_id}` - status: **{dec_state.get('status', '?')}**")
+        if st.button("Check decision status"):
+            try:
+                st.session_state["decision_execution"] = workflows_api.get_execution(dec_id)
+                st.rerun()
+            except Exception as error:  # noqa: BLE001
+                st.error(f"Status check failed: {str(error)[:300]}")
+        dec_result = dec_state.get("result")
+        if dec_state.get("status") in ("SUCCEEDED", "COMPLETED") and isinstance(dec_result, dict):
+            verdict = dec_result.get("decision", "?")
+            if verdict == "APPROVED":
+                st.success(f"Determination: APPROVED (rule version {dec_result.get('rule_version')})")
+            elif verdict == "CONDITIONAL":
+                st.warning(f"Determination: CONDITIONAL (rule version {dec_result.get('rule_version')})")
+            else:
+                st.error(f"Determination: {verdict} (rule version {dec_result.get('rule_version')})")
+            reasons = dec_result.get("reasons", {})
+            for label, items in (("Passed", reasons.get("passed", [])),
+                                 ("Conditions", reasons.get("conditions", [])),
+                                 ("Failures", reasons.get("failures", []))):
+                for item in items:
+                    st.markdown(f"- **{label}:** {item}")
+            st.caption(f"Appended to {dec_result.get('decision_log')} at {dec_result.get('decided_at')}")
+        elif dec_result is not None:
+            if st.button("Show decision result JSON", key="show_dec_json"):
+                st.json(dec_result)
+
     st.subheader("Mistral workflow registration")
     reg_status = workflow_registrar.registration_status()
     state = workflow_registrar.current_state()

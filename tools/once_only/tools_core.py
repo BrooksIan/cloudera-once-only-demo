@@ -360,3 +360,55 @@ def start_register_load() -> dict:
         "execution_status": execution.get("status"),
         "note": "poll the workflow execution for completion; the run is idempotent",
     }
+
+
+def decide_application(case_id: str, declared_income_eur=None) -> dict:
+    """Citizen-facing tool: launch the once-only-eligibility Mistral workflow.
+
+    The workflow applies DETERMINISTIC eligibility rules to the NSIA
+    registers (never an LLM), appends the determination to the
+    nsia_register_decisions Iceberg log, and returns outcome + per-rule
+    reasons. Governed like every tool: HS2 config required, every attempt
+    (allowed or denied) audited.
+    """
+    import workflows_api
+
+    def _denied(clause: str, reason: str) -> dict:
+        audit.log_event({
+            "actor": "case-agent", "action": "tool.decide_application",
+            "case_id": case_id, "fields_requested": [], "fields_returned": [],
+            "outcome": "denied", "clause": clause, "sources": [],
+        })
+        return {"status": "denied", "clause": clause, "reason": reason}
+
+    jdbc = os.environ.get("ONCE_ONLY_HS2_JDBC_URL", "")
+    jwt = (os.environ.get("ONCE_ONLY_HS2_JWT") or os.environ.get("ONCE_ONLY_HS2_PASSWORD") or "").strip()
+    if not jdbc or not jwt:
+        return _denied(
+            "missing-hs2-config",
+            "ONCE_ONLY_HS2_JDBC_URL and a CDW token (ONCE_ONLY_HS2_JWT) must be configured",
+        )
+    payload = {
+        "jdbc_url": jdbc,
+        "jwt": jwt,
+        "case_id": case_id,
+        "database": os.environ.get("ONCE_ONLY_HS2_DATABASE", "nsia_registers"),
+    }
+    if declared_income_eur is not None:
+        payload["declared_income_eur"] = int(declared_income_eur)
+    execution = workflows_api.execute_workflow("once-only-eligibility", payload)
+    audit.log_event({
+        "actor": "case-agent", "action": "tool.decide_application",
+        "case_id": case_id, "fields_requested": [], "fields_returned": [],
+        "outcome": "ok", "clause": None, "sources": ["register-workflow"],
+        "workflow": "once-only-eligibility",
+        "execution_id": execution.get("execution_id"),
+    })
+    return {
+        "status": "ok",
+        "workflow": "once-only-eligibility",
+        "execution_id": execution.get("execution_id"),
+        "execution_status": execution.get("status"),
+        "note": ("poll the workflow execution for completion; the decision is "
+                 "rule-based (rule-versioned) and appended to the decision log"),
+    }
