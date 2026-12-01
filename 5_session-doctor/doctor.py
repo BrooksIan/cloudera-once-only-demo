@@ -146,7 +146,7 @@ def main() -> int:
 
             conn = connect(
                 url=jdbc,
-                auth_mechanism="NOSASL",
+                auth_mechanism="JWT",
                 jwt=jwt,
                 timeout=20,
             )

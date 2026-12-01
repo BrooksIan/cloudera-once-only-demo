@@ -73,18 +73,18 @@ class RegisterLoaderWorkflow:
             f"""CREATE TABLE IF NOT EXISTS {db}.nsia_register_residency (
   case_id STRING, address_current STRING, registered_since STRING,
   residency_status STRING, health_sanction_flag STRING, as_of_date DATE
-) STORED AS ICEBERG""",
+) STORED BY ICEBERG""",
             f"""CREATE TABLE IF NOT EXISTS {db}.nsia_register_payroll (
   case_id STRING, income_net_monthly STRING, income_source STRING,
   income_stable_months STRING, banking_withdrawal_flag STRING, as_of_date DATE
-) STORED AS ICEBERG""",
+) STORED BY ICEBERG""",
             f"""CREATE TABLE IF NOT EXISTS {db}.nsia_register_child_benefit (
   case_id STRING, children STRING, child_benefit_status STRING,
   childcare_enrollments STRING, as_of_date DATE
-) STORED AS ICEBERG""",
+) STORED BY ICEBERG""",
             f"""CREATE TABLE IF NOT EXISTS {db}.nsia_case_file (
   case_id STRING, household_composition STRING, as_of_date DATE
-) STORED AS ICEBERG""",
+) STORED BY ICEBERG""",
         ]
         seeds = [
             (f"{db}.nsia_register_residency",
@@ -108,10 +108,13 @@ class RegisterLoaderWorkflow:
               "2026-03-02")),
         ]
 
+        # Connect to `default`: the target database may not exist yet, and
+        # impyla runs `USE <database>` on cursor creation - before our
+        # CREATE DATABASE could execute. All statements are db-qualified.
         conn = connect(
-            host=host, port=int(port or 443), database=db,
+            host=host, port=int(port or 443), database="default",
             use_http_transport=True, http_path=path, use_ssl=True,
-            auth_mechanism="NOSASL", jwt=params.jwt, retries=3,
+            auth_mechanism="JWT", jwt=params.jwt, retries=3,
             timeout=60,
         )
         verification: dict[str, int] = {}

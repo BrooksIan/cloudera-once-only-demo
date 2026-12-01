@@ -141,7 +141,7 @@ class SqlBackend:
             # CDW token auth: impyla sends the token as a Bearer header.
             if not self.jwt:
                 raise ValueError("JWT auth requires ONCE_ONLY_HS2_JWT (or ONCE_ONLY_HS2_PASSWORD)")
-            kwargs.update(auth_mechanism="NOSASL", jwt=self.jwt)
+            kwargs.update(auth_mechanism="JWT", jwt=self.jwt)
         elif self.auth == "plain":
             kwargs.update(auth_mechanism="PLAIN", user=self.user or None, password=self.password or None)
         elif self.auth == "nosasl":

@@ -255,7 +255,7 @@ def test_sql_backend_jwt_connect(monkeypatch):
     backend = tools_core.SqlBackend(jdbc_url=JDBC_URL, table_map={})
     backend._connect()
     assert captured["jwt"] == "token-abc"
-    assert captured["auth_mechanism"] == "NOSASL"
+    assert captured["auth_mechanism"] == "JWT"
     assert "user" not in captured and "password" not in captured
 
 

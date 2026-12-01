@@ -69,7 +69,7 @@ DDL = [
   residency_status STRING,
   health_sanction_flag STRING,
   as_of_date DATE
-) STORED AS ICEBERG""",
+) STORED BY ICEBERG""",
     f"""CREATE TABLE IF NOT EXISTS {DATABASE}.nsia_register_payroll (
   case_id STRING,
   income_net_monthly STRING,
@@ -77,19 +77,19 @@ DDL = [
   income_stable_months STRING,
   banking_withdrawal_flag STRING,
   as_of_date DATE
-) STORED AS ICEBERG""",
+) STORED BY ICEBERG""",
     f"""CREATE TABLE IF NOT EXISTS {DATABASE}.nsia_register_child_benefit (
   case_id STRING,
   children STRING,
   child_benefit_status STRING,
   childcare_enrollments STRING,
   as_of_date DATE
-) STORED AS ICEBERG""",
+) STORED BY ICEBERG""",
     f"""CREATE TABLE IF NOT EXISTS {DATABASE}.nsia_case_file (
   case_id STRING,
   household_composition STRING,
   as_of_date DATE
-) STORED AS ICEBERG""",
+) STORED BY ICEBERG""",
 ]
 
 SEEDS = [
@@ -129,6 +129,8 @@ def _connect():
               "use_http_transport": True, "http_path": path, "use_ssl": True,
               "auth_mechanism": "NOSASL", "retries": 3}
     if auth == "jwt":
+        # impyla: a jwt requires auth_mechanism="JWT", not "NOSASL"
+        kwargs["auth_mechanism"] = "JWT"
         kwargs["jwt"] = os.environ.get("ONCE_ONLY_HS2_JWT") or os.environ.get("ONCE_ONLY_HS2_PASSWORD", "")
     elif auth == "plain":
         kwargs["user"] = os.environ.get("ONCE_ONLY_HS2_USER", "")
