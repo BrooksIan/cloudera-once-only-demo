@@ -255,9 +255,12 @@ def _decide_blocking(
 
 @activity(
     start_to_close_timeout=datetime.timedelta(seconds=300),
-    # The decision INSERT is append-only; retries would duplicate rows, so
-    # allow exactly one attempt.
-    retry_policy_max_attempts=1,
+    # A few attempts: in a mixed worker fleet a stale platform k8s worker
+    # (rebuilds lag a new registration) fails the activity with
+    # "not registered on this worker"; a retry can land on a fresh worker.
+    # The decision INSERT only executes on success, so a retried attempt
+    # cannot duplicate rows (failures happen before any write).
+    retry_policy_max_attempts=3,
 )
 async def decide_application_activity(
     jdbc_url: str,
