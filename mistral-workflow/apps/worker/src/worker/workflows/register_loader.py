@@ -41,7 +41,19 @@ class RegisterLoaderWorkflow:
     async def run(self, params: LoadInput) -> dict:
         import asyncio
 
-        return await asyncio.to_thread(self._load, params)
+        # Hard wall-clock budget: a hung HiveServer2 connect must fail fast
+        # with a named error, not run forever (PROVEN 2026-11-30: an execution
+        # blocked 10+ minutes on connect with no timeout).
+        try:
+            return await asyncio.wait_for(
+                asyncio.to_thread(self._load, params), timeout=300
+            )
+        except asyncio.TimeoutError:
+            raise RuntimeError(
+                "register-loader timed out after 300s - HiveServer2 connect "
+                "or DDL hung (check jwt validity, network path, and "
+                "ONCE_ONLY_HS2_JDBC_URL)"
+            )
 
     # -- register DDL + seed (mirrors tools/provision_iceberg.py) ----------
 
@@ -100,6 +112,7 @@ class RegisterLoaderWorkflow:
             host=host, port=int(port or 443), database=db,
             use_http_transport=True, http_path=path, use_ssl=True,
             auth_mechanism="NOSASL", jwt=params.jwt, retries=3,
+            timeout=60,
         )
         verification: dict[str, int] = {}
         seeded: list[str] = []
