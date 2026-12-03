@@ -363,13 +363,15 @@ def start_register_load() -> dict:
 
 
 def decide_application(case_id: str, declared_income_eur=None) -> dict:
-    """Citizen-facing tool: launch the once-only-eligibility Mistral workflow.
+    """Citizen-facing tool: run the once-only-eligibility Mistral workflow.
 
     The workflow applies DETERMINISTIC eligibility rules to the NSIA
     registers (never an LLM), appends the determination to the
     nsia_register_decisions Iceberg log, and returns outcome + per-rule
-    reasons. Governed like every tool: HS2 config required, every attempt
-    (allowed or denied) audited.
+    reasons. Waits for the terminal execution state (up to ~3 min) and
+    returns the full decision so the agent can narrate it. Governed like
+    every tool: HS2 config required, every attempt (allowed or denied)
+    audited.
     """
     import workflows_api
 
@@ -397,18 +399,87 @@ def decide_application(case_id: str, declared_income_eur=None) -> dict:
     if declared_income_eur is not None:
         payload["declared_income_eur"] = int(declared_income_eur)
     execution = workflows_api.execute_workflow("once-only-eligibility", payload)
+    execution_id = execution.get("execution_id")
+    # Block until terminal: the chat agent is the only consumer of this
+    # result. If the tool returns "just launched", the model can never see
+    # the completion and cannot narrate the decision to the applicant.
+    final = workflows_api.wait_for_execution(execution_id, timeout_s=180, poll_s=5)
+    final_status = str(final.get("status", "?"))
+    decision = final.get("result") if isinstance(final.get("result"), dict) else None
     audit.log_event({
         "actor": "case-agent", "action": "tool.decide_application",
         "case_id": case_id, "fields_requested": [], "fields_returned": [],
-        "outcome": "ok", "clause": None, "sources": ["register-workflow"],
+        "outcome": "ok" if decision else final_status.lower(), "clause": None,
+        "sources": ["register-workflow"],
         "workflow": "once-only-eligibility",
-        "execution_id": execution.get("execution_id"),
+        "execution_id": execution_id,
     })
+    if decision is None:
+        failed = final_status in ("FAILED", "CANCELLED", "TERMINATED")
+        return {
+            "status": "error" if failed else "pending",
+            "workflow": "once-only-eligibility",
+            "execution_id": execution_id,
+            "execution_status": final_status,
+            "reason": (
+                "the decision workflow failed; check the workflow execution "
+                "and retry once the issue is resolved" if failed else
+                "the decision workflow did not finish in time; call "
+                "check_workflow_status with this execution_id to fetch the "
+                "result when it completes"
+            ),
+        }
     return {
         "status": "ok",
         "workflow": "once-only-eligibility",
-        "execution_id": execution.get("execution_id"),
-        "execution_status": execution.get("status"),
-        "note": ("poll the workflow execution for completion; the decision is "
-                 "rule-based (rule-versioned) and appended to the decision log"),
+        "execution_id": execution_id,
+        "execution_status": final_status,
+        "decision": decision,
+    }
+
+
+def get_workflow_status(execution_id: str) -> dict:
+    """Read-only follow-up tool: fetch a workflow execution's status/result.
+
+    Lets the agent narrate a decision that finished after
+    decide_application's wait timed out - the pending branch of
+    decide_application points the model here. Read-only, no gating needed;
+    audited like every tool.
+    """
+    import workflows_api
+
+    try:
+        execution = workflows_api.get_execution(execution_id)
+    except Exception as error:  # noqa: BLE001
+        audit.log_event({
+            "actor": "case-agent", "action": "tool.get_workflow_status",
+            "case_id": None, "fields_requested": [], "fields_returned": [],
+            "outcome": "error", "clause": None, "sources": [],
+            "execution_id": execution_id, "detail": str(error)[:200],
+        })
+        return {"status": "error", "execution_id": execution_id,
+                "reason": f"status check failed: {str(error)[:200]}"}
+    final_status = str(execution.get("status", "?"))
+    result = execution.get("result") if isinstance(execution.get("result"), dict) else None
+    audit.log_event({
+        "actor": "case-agent", "action": "tool.get_workflow_status",
+        "case_id": (result or {}).get("case_id"),
+        "fields_requested": [], "fields_returned": [],
+        "outcome": final_status.lower(), "clause": None, "sources": [],
+        "execution_id": execution_id,
+    })
+    if result is None:
+        return {
+            "status": "pending" if final_status not in ("FAILED", "CANCELLED", "TERMINATED")
+                      else "error",
+            "execution_id": execution_id,
+            "execution_status": final_status,
+            "reason": "the workflow has not produced a result yet; try again shortly",
+        }
+    return {
+        "status": "ok",
+        "execution_id": execution_id,
+        "execution_status": final_status,
+        "workflow": "once-only-eligibility" if "decision" in result else None,
+        "decision": result,
     }

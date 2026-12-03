@@ -123,7 +123,9 @@ TOOL_SCHEMAS = [
                 "versioned eligibility rules to the NSIA registers, logs the "
                 "determination to the Iceberg decision log, and returns the outcome "
                 "with per-rule reasons. Takes under a minute; tell the applicant it "
-                "is processing. The decision is rule-based and subject to officer "
+                "is processing. If the tool returns a pending execution, follow up "
+                "with check_workflow_status using the returned execution_id. The "
+                "decision is rule-based and subject to officer "
                 "review - present it as a draft determination, never as a final ruling."
             ),
             "parameters": {
@@ -136,6 +138,27 @@ TOOL_SCHEMAS = [
                     },
                 },
                 "required": ["case_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "check_workflow_status",
+            "description": (
+                "Read-only follow-up: fetch the status and result of a "
+                "workflow execution by its execution_id. Use this when "
+                "decide_application returned a pending execution that has "
+                "since completed, before telling the applicant anything is "
+                "still processing. Returns the full decision outcome when "
+                "available."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "execution_id": {"type": "string"},
+                },
+                "required": ["execution_id"],
             },
         },
     },
@@ -229,6 +252,8 @@ def run_agent(user_message: str, backend, history: list | None = None) -> dict:
                     arguments["case_id"],
                     arguments.get("declared_income_eur"),
                 )
+            elif name == "check_workflow_status":
+                result = tools_core.get_workflow_status(arguments["execution_id"])
             else:
                 result = {"status": "denied", "clause": "unknown-tool", "reason": f"no tool {name}"}
             tool_events.append({"tool": name, "arguments": arguments, "result": result})
