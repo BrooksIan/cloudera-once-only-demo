@@ -250,7 +250,13 @@ def _decide_blocking(
         }
     finally:
         if conn:
-            conn.close()
+            try:
+                conn.close()
+            except Exception:
+                # impyla close can raise (NoneType http transport after a
+                # mid-session failure) - cleanup must never mask the real
+                # error from the try block
+                pass
 
 
 @activity(

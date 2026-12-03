@@ -134,7 +134,11 @@ def _load_registers_blocking(jdbc_url: str, jwt: str, database: str) -> dict:
             verification[table.rsplit('.', 1)[1]] = existing[0] if existing else 0
     finally:
         if conn:
-            conn.close()
+            try:
+                conn.close()
+            except Exception:
+                # cleanup must never mask the real error from the try block
+                pass
     return {
         "status": "ok",
         "database": db,
