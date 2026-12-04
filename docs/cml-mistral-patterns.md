@@ -89,10 +89,14 @@ narrative wants "data refresh as a governed workflow."
 
 **Gotchas:**
 - The workflow must be **deployed** before execute — a 404 from execute means
-  "not registered yet" before "typo". Registration is solved in-container
-  (see Pattern 13); no CLI or AI Studio clicking needed.
+  "not registered yet" before "typo", and `No active deployment found` means
+  the registration exists but no worker is polling the queue. Registration
+  is solved in-container (see Pattern 13); no CLI or AI Studio clicking
+  needed.
 - Workflow input is readable execution metadata: pass short-lived tokens
-  only (CDW JWTs, never long-lived secrets).
+  only (CDW JWTs, never long-lived secrets). Knox-issued CDW JWTs expire in
+  ~1-2h; an impyla `HttpError 401` at OpenSession is an expired token, not
+  a config or connectivity problem — decode the JWT's `exp` claim first.
 - Declare workflow deps (impyla, numpy) at deploy time, not in caller code.
 
 ---
@@ -137,6 +141,17 @@ just work, while keeping the action governed and audited.
 **Gotchas:** the gate flag (`ONCE_ONLY_ENABLE_PROVISIONING=1`) is a demo
 ergonomics decision — set it in the project env for always-on, per-session
 for gated demos. Every allowed/denied attempt is audited.
+
+**When the model must narrate the outcome (proven 2026-12-03):** a tool
+that launches a workflow but returns only an `execution_id` leaves the
+agent blind — the tool result is the only channel from workflow to model,
+so it can only repeat "still processing". Chat-facing tools must block on
+the execution's terminal state (`workflows_api.wait_for_execution`,
+~180s budget) and return the full result; a read-only follow-up tool
+(`check_workflow_status(execution_id)`) covers runs that finish after the
+budget, with the pending response naming it. Keep fire-and-forget for
+maintenance tools whose outcome nobody narrates (e.g. provisioning).
+Reference: `tools_core.decide_application` / `get_workflow_status`.
 
 ---
 
@@ -322,6 +337,8 @@ Patterns compose: the once-only demo uses 1 + 2 + 3 + 4 + 5 + 8 + 12
    repeat, because AMP steps rerun.
 3. **Fingerprints, never secrets.** `first4...last2 (len N)` in all logs;
    short-lived tokens in workflow input; rotate-and-revoke with env refresh.
+   Knox CDW JWTs expire in ~1-2h — treat a fresh token as part of every
+   demo-session setup, and read `HttpError 401` at OpenSession as "expired".
 4. **Debug once, encode forever.** Every deployment failure gets a regression
    test and, where general, a line in the relevant skill.
 5. **No data-layer access from Mistral.** Mistral-side code reaches CDP data

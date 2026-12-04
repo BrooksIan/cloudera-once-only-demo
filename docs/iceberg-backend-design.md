@@ -44,7 +44,7 @@ CREATE TABLE nsia_registers.nsia_register_residency (
   health_sanction_flag STRING,
   as_of_date        DATE
 )
-STORED AS ICEBERG;
+STORED BY ICEBERG;
 
 CREATE TABLE nsia_registers.nsia_register_payroll (
   case_id             STRING,
@@ -54,7 +54,7 @@ CREATE TABLE nsia_registers.nsia_register_payroll (
   banking_withdrawal_flag STRING,  -- denied domain column (demo)
   as_of_date          DATE
 )
-STORED AS ICEBERG;
+STORED BY ICEBERG;
 
 CREATE TABLE nsia_registers.nsia_register_child_benefit (
   case_id               STRING,
@@ -63,14 +63,29 @@ CREATE TABLE nsia_registers.nsia_register_child_benefit (
   childcare_enrollments STRING,   -- 'None recorded' triggers the single ask
   as_of_date            DATE
 )
-STORED AS ICEBERG;
+STORED BY ICEBERG;
 
 CREATE TABLE nsia_registers.nsia_case_file (
   case_id                STRING,
   household_composition  STRING,
   as_of_date             DATE
 )
-STORED AS ICEBERG;
+STORED BY ICEBERG;
+
+-- Phase 3: append-only decision log written by the once-only-eligibility
+-- workflow. Note Hive syntax: STORED BY ICEBERG (the Impala spelling
+-- STORED AS ICEBERG is rejected by the HiveServer2 endpoint).
+CREATE TABLE nsia_registers.nsia_register_decisions (
+  case_id                STRING,
+  decision               STRING,
+  rule_version           STRING,
+  declared_income_eur    STRING,
+  register_income_eur    STRING,
+  reasons                STRING,   -- JSON: {passed, conditions, failures}
+  requested_by           STRING,
+  decided_at             STRING
+)
+STORED BY ICEBERG;
 ```
 
 Seed rows mirror the NSIA fixtures exactly (Marta Keller,
@@ -80,11 +95,14 @@ deliberately stale residency row (`as_of_date = 2025-11-30`, address
 Two provisioning paths, both idempotent and equivalent:
 
 1. **Mistral workflow (default, launchable from the console)** —
-   `mistral-workflow/once_only_register_loader.py`, deployed as the
-   `once-only-register-loader` workflow. The console Environment tab has a
-   launch button (`tools/workflows_api.py` triggers
-   `POST /v1/workflows/once-only-register-loader/execute` and polls the
-   execution). The CDW JWT travels in the workflow input - use a
+   `mistral-workflow/` carries two workflows on the same worker:
+   `once_only_register_loader.py` (idempotent DDL + seed, deployed as the
+   `once-only-register-loader` workflow) and
+   `eligibility_decision.py` (the deterministic decision, which appends to
+   `nsia_register_decisions`). The console Environment tab has launch
+   buttons (`tools/workflows_api.py` triggers
+   `POST /v1/workflows/{name}/execute` and waits for the terminal state).
+   The CDW JWT travels in the workflow input - use a
    short-lived token.
 2. **Direct script** — `tools/provision_iceberg.py`, run in a CML session
    with the SQL backend env vars; bootstraps impyla itself.
@@ -110,8 +128,13 @@ The CDW HS2 endpoint accepts (in order of demo convenience):
 1. **JWT (CDW token) — default** — `ONCE_ONLY_HS2_AUTH=jwt` (the default when
    unset) with the token in `ONCE_ONLY_HS2_JWT`, or in
    `ONCE_ONLY_HS2_PASSWORD` as a fallback. Sent as SASL NOSASL with a Bearer
-   JWT via impyla's native `jwt` parameter. Get the token from the CDW
-   token endpoint of your environment.
+   JWT via impyla's native `jwt` parameter (combining `jwt` with
+   `auth_mechanism="NOSASL"` raises `NotSupportedError` — always use
+   `auth_mechanism="JWT"`). Get the token from the CDW token endpoint of
+   your environment. Knox-issued tokens expire in ~1-2h: an impyla
+   `HttpError 401` at OpenSession means an expired token — decode the JWT's
+   `exp` claim and mint a fresh one; a run that died at OpenSession made no
+   writes, so the idempotent re-run is clean.
 2. **PLAIN (LDAP user/password)** — `ONCE_ONLY_HS2_AUTH=PLAIN` with
    `ONCE_ONLY_HS2_USER` / `ONCE_ONLY_HS2_PASSWORD`; needs `pip install sasl`
    (prebuilt wheels may be missing on some platforms).
@@ -136,5 +159,15 @@ already in the base dependency set.
 - Endpoint TCP/TLS reachability from the SE laptop: OK (port 443).
 - JDBC URL parsing, column projection, as-of extraction, case_id binding,
   and missing-field refusals: covered by stubbed tests (15 passing).
-- Live HS2 query against the demo cluster: pending credentials
-  (`ONCE_ONLY_HS2_USER` / `ONCE_ONLY_HS2_PASSWORD` or a CDW token).
+- Live HiveServer2 queries against the demo cluster (2026-12-03): OK —
+  impyla over HTTP transport with `auth_mechanism="JWT"`, 60s socket
+  timeout, against `hs2-default-hive-aws.dw-go01-demo-aws` on port 443.
+- `once-only-register-loader` workflow: live run created and seeded the
+  `nsia_registers` Iceberg tables idempotently.
+- `once-only-eligibility` workflow: live runs evaluated the versioned rules
+  and appended determinations to `nsia_register_decisions`
+  (e.g. `NSIA-CS-2026-0512` → CONDITIONAL, `2026.12-v1`), verified both
+  from a chat agent tool run and a direct blocking-function dev loop.
+- Chat agent integration (2026-12-04): `decide_application` waits for the
+  workflow's terminal state and returns the full outcome;
+  `check_workflow_status` fetches late-finishing results.

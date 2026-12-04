@@ -79,7 +79,23 @@ Typed refusal from the scope registry, clause `scope-registry`, written to the
 audit trail. The agent narrates the refusal; it never sees the data. Ask for
 the IBAN too — same denial.
 
-### Beat 6 — The audit trail
+### Beat 6 — The deterministic draft determination
+In the Agent console, as the citizen:
+> "Based on what you have, am I eligible for the subsidy?"
+
+The agent calls `decide_application`, which launches the
+`once-only-eligibility` Mistral workflow: fixed, versioned rules
+(`2026.12-v1`) evaluated in code against the registers — **the model never
+computes the outcome**. The tool waits for the workflow's terminal state and
+the agent narrates the draft determination (e.g. CONDITIONAL) with every
+per-rule reason, the rule version, and the note that an officer reviews it.
+If the run is still processing when the wait budget expires, say "check the
+status" — the read-only `check_workflow_status` tool fetches the completed
+result. The determination is appended to the `nsia_register_decisions`
+Iceberg log. Point: explainable, reproducible decisions; the LLM narrates,
+never rules.
+
+### Beat 7 — The audit trail
 Open the Audit trail (agent console reset area or `outputs/audit.jsonl`):
 every retrieval with source register and purpose tag, the confirmations, the
 discrepancy, the refusal with its clause, registry and model versions pinned
@@ -93,10 +109,15 @@ per event. This is GDPR Art. 5(2) accountability produced as a by-product.
 | 2, 3 | GDPR 5(1)(b)/(c): purpose-bound, minimal, confirmed reuse |
 | 3 | Program Rules s.5: staleness is surfaced, not hidden |
 | 5 | Scope is structural: the agent cannot over-fetch |
-| 6 | GDPR 5(2): accountability as workflow by-product |
+| 6 | Deterministic, versioned decisions: the model narrates, never rules (audit log records `rule_version` per determination) |
+| 7 | GDPR 5(2): accountability as workflow by-product |
 
 ## SE tips
 
+- Mint a **fresh CDW JWT** before every demo session (Knox tokens expire in
+  ~1-2h) and save it in `ONCE_ONLY_HS2_JWT` on the Environment tab. An
+  `HTTP 401: Unauthorized` at OpenSession always means an expired token —
+  nothing else.
 - Reset the conversation and audit trail before every run (button in the
   Agent console tab).
 - Rehearse Beat 5's refusal: it is typed and deterministic — it cannot fail.

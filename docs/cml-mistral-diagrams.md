@@ -3,7 +3,8 @@
 Audience-facing diagrams for the integration patterns this project uses.
 The prose reference lives in `cml-mistral-patterns.md`; these diagrams are
 for slides, README links, and whiteboarding with customers. Updated
-2026-12-01 to match the as-built activity-pattern architecture.
+2026-12-04 to match the as-built activity-pattern architecture and the
+chat agent's wait-for-result decision tool.
 
 ---
 
@@ -113,15 +114,23 @@ sequenceDiagram
     WK->>WK: evaluate_rules() - pure, versioned, no LLM
     WK->>HS2: INSERT INTO nsia_register_decisions (append-only)
     WK-->>MP: result {decision, reasons, rule_version}
-    CON->>MP: GET executions/{id} (poll status)
+    CON->>MP: GET executions/{id} (wait_for_execution, <=180s)
     MP-->>CON: COMPLETED + result
     CON-->>U: CONDITIONAL + per-rule explanation
+    Note over CON,MP: if the wait budget expires, the tool returns a<br/>pending payload naming check_workflow_status -<br/>a read-only follow-up tool that fetches the<br/>result on a later turn
 ```
 
 Design points:
 
+- **The tool result is the only channel from workflow to model.** A tool
+  that launches a workflow and returns "just launched" leaves the agent
+  blind to the completion — it can only repeat "still processing".
+  Chat-facing tools must block on the terminal state and return the full
+  outcome; keep fire-and-forget for maintenance tools nobody narrates.
 - **Credentials travel in the workflow input** — prefer short-lived CDW
-  JWTs (~1 hour); the activity is the only place that touches HiveServer2.
+  JWTs (~1-2h from Knox); the activity is the only place that touches
+  HiveServer2, and an `HttpError 401` at OpenSession means an expired
+  token, not a config error.
 - **Timeouts everywhere:** `start_to_close_timeout` on the activity, 60s
   socket timeout on impyla, 3600s workflow run timeout. A missing timeout
   leaves executions RUNNING forever with no error anywhere.
@@ -149,7 +158,8 @@ flowchart TB
     subgraph TOOLS["Governed tools (CML endpoint)"]
         T1["prefill_from_registers<br/>(reads Iceberg via HS2)"]
         T2["launch_register_loader<br/>(admin-only, flag-gated)"]
-        T4["decide_application<br/>(launches eligibility workflow)"]
+        T4["decide_application<br/>(runs eligibility workflow,<br/>waits, returns decision)"]
+        T5["check_workflow_status<br/>(read-only follow-up)"]
         T3["audit log (append-only)"]
     end
     REGS[("nsia_registers<br/>Iceberg tables")]
@@ -159,10 +169,12 @@ flowchart TB
     A --> T1
     A -. "long jobs" .-> T2
     A --> T4
+    A -. "late completion" .-> T5
     T1 --> REGS
     T2 -- "workflow (diagram 3)" --> REGS
     T4 -- "once-only-eligibility workflow" --> DEC
     T4 -- "result + reasons" --> A
+    T5 -- "fetched result" --> A
     A --> T3
     A --> ANS["Explainable answer:<br/>determination + per-rule reasons,<br/>what was reused, what was not, and why"]
 ```

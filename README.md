@@ -38,7 +38,7 @@ The Once-Only Principle Demo is a Cloudera Blueprint that shows a governed agent
 
 Reprise walkthrough: *(link populated on publish)*
 
-Until the recording is published, the demo is fully scripted in [`docs/demo-runbook.md`](docs/demo-runbook.md): six beats — legacy 21-field form, scoped pre-fill with citations, stale residency-register discrepancy, the single real document ask, typed refusal for out-of-scope domains, and the audit trail — each mapped to a fixture document and a compliance claim (SDGR Art. 14, GDPR 5(1)(b)/(c)/5(2)).
+Until the recording is published, the demo is fully scripted in [`docs/demo-runbook.md`](docs/demo-runbook.md): seven beats — legacy 21-field form, scoped pre-fill with citations, stale residency-register discrepancy, the single real document ask, typed refusal for out-of-scope domains, the deterministic draft determination, and the audit trail — each mapped to a fixture document and a compliance claim (SDGR Art. 14, GDPR 5(1)(b)/(c)/5(2)).
 
 ## Use Case
 
@@ -55,6 +55,7 @@ EU member states must implement the once-only technical system under the Single 
 - **Append-only audit trail** — JSONL middleware around every tool call, with optional replication to an Agent Ops & Metrics sink (`ONCE_ONLY_OPS_URL`); every run is stamped with a `trace_id`.
 - **Hosted agent endpoint** — the governed agent is also deployable as a CML model (`3_model-once-only-endpoint/`) with a REST-style contract Agent Studio workflows can call, unchanged from the console experience.
 - **Two-backend design** — Phase 1 reads registers from Mistral Libraries; Phase 2 swaps in HiveServer2/Iceberg/Ranger (`ONCE_ONLY_BACKEND=sql`) with the tool interface unchanged.
+- **Deterministic eligibility decision** — the `once-only-eligibility` Mistral workflow applies fixed, versioned rules (`rule_version`-pinned; never an LLM) to the registers and appends the determination to an append-only Iceberg decision log. The chat tool waits for the workflow's terminal state and hands the full outcome to the agent, so it narrates per-rule reasons in the same reply; a read-only `check_workflow_status` tool covers executions that finish late.
 - **One-command CML deployment** — packaged as a CML Workbench AMP: install deps, verify deployment connectivity, upload fixtures into a Mistral library, launch a Streamlit demo console.
 
 ## Quickstart
@@ -105,13 +106,13 @@ flowchart LR
     subgraph MAA["Cloudera Applied AI (Mistral) — externally hosted"]
         LLM["Mistral model<br/>mistral-medium-latest"]
         LIB["Mistral Library: Once-Only Demo<br/>7 NSIA fixture documents"]
-        MWF["Mistral Workflow<br/>once-only-register-loader"]
+        MWF["Mistral Workflows<br/>once-only-register-loader<br/>once-only-eligibility"]
     end
 
     subgraph CDP["Cloudera Data Platform (Phase 2)"]
         HS2["HiveServer2<br/>JWT Bearer (default) / PLAIN / NOSASL"]
         RANGER["Apache Ranger<br/>field-level policies"]
-        ICE["Apache Iceberg<br/>nsia_registers tables"]
+        ICE["Apache Iceberg<br/>nsia_registers tables<br/>+ nsia_register_decisions log"]
         OPS["Agent Ops & Metrics<br/>audit sink"]
     end
 
@@ -125,6 +126,8 @@ flowchart LR
     TOOLS -->|"Phase 1: ONCE_ONLY_BACKEND=library"| LIB
     TOOLS -->|"Phase 2: ONCE_ONLY_BACKEND=sql"| HS2
     TOOLS -->|"start_register_load tool<br/>(gated by ONCE_ONLY_ENABLE_PROVISIONING)"| WFC
+    TOOLS -->|"decide_application tool<br/>(waits for terminal state,<br/>returns decision + reasons)"| WFC
+    TOOLS -->|"check_workflow_status tool<br/>(read-only follow-up)"| WFC
     WFC -->|"POST /v1/workflows/once-only-register-loader/execute<br/>jdbc_url · JWT · database"| MWF
     MWF -->|"impyla over HTTP<br/>idempotent DDL + seed"| HS2
     HS2 --> RANGER --> ICE
@@ -141,7 +144,11 @@ read, typed refusals are produced by tool code, and every call lands in the
 append-only audit trail — the same contract whether the backend is the Mistral
 library (Phase 1) or Iceberg registers through HiveServer2 with JWT auth
 (Phase 2). The `start_register_load` tool launches the externally hosted
-workflow, which writes the register seed data back into Iceberg over HiveServer2.
+register-loader workflow, which writes the register seed data back into
+Iceberg over HiveServer2; the `decide_application` tool launches the
+eligibility workflow, waits for its terminal state, and returns the
+deterministic determination — with `check_workflow_status` as a read-only
+follow-up for runs that finish after the wait budget.
 
 ## Target Audience
 
@@ -169,9 +176,10 @@ workflow, which writes the register seed data back into Iceberg over HiveServer2
 | `tools/libraries_api.py` | Minimal Mistral Libraries API client |
 | `tools/workflows_api.py` | Minimal Mistral Workflows API client (trigger + poll) |
 | `tools/provision_iceberg.py` | Direct Iceberg provisioning script (workflow-free fallback) |
-| `mistral-workflow/` | `once-only-register-loader` Mistral workflow app (canonical `mistral.json` + worker module; registered at AMP launch by the console's auto-registrar, or manually with `mistral apps deploy`) |
+| `mistral-workflow/` | Mistral workflow app (canonical `mistral.json` + worker module) carrying two workflows: `once-only-register-loader` (idempotent Iceberg provisioning) and `once-only-eligibility` (deterministic rule-based decision, appends to `nsia_register_decisions`); registered at AMP launch by the console's auto-registrar, or manually with `mistral apps deploy` |
 | `tests/` | Deterministic tests for the enforcement core (no network) |
 | `docs/` | Demo runbook, architecture diagram, CML + Mistral patterns |
+| `docs/images/` | Image assets for the README and documentation |
 | `assets/` | Cover image |
 | `METADATA.yaml` | Catalog metadata for the Cloudera blueprint website |
 

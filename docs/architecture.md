@@ -80,6 +80,23 @@ The workflow receives the HiveServer2 JDBC URL, a CDW JWT, and the target
 database, connects with impyla over HTTP transport, and performs idempotent
 DDL + seed against the `nsia_registers` Iceberg tables.
 
+A second workflow on the same worker, `once-only-eligibility`, computes the
+deterministic eligibility decision: fixed, versioned rules
+(`RULE_VERSION = 2026.12-v1`) evaluated in pure Python against the register
+rows — never an LLM — with the determination appended to the
+`nsia_register_decisions` Iceberg log. Both workflows follow the same
+activity pattern: workflow bodies run on Temporal's deterministic sandboxed
+event loop (no threads, no I/O), and all blocking HiveServer2 work lives in
+`@activity` functions (`load_registers_activity`,
+`decide_application_activity`) with a 300s `start_to_close_timeout`, a 60s
+impyla socket timeout, and a small retry budget sized to survive a stale
+platform worker after a fresh registration. The chat agent's
+`decide_application` tool executes the workflow and blocks on its terminal
+state (up to ~180s), returning the full outcome to the model; a read-only
+`check_workflow_status` tool fetches results for executions that finish
+after that budget. Guarded connection cleanup (`conn.close()` wrapped in
+`try/except`) keeps impyla teardown failures from masking the real error.
+
 **Workflow registration** is fully self-contained in the CML container. The
 AMP's `Register Mistral workflow` session (and the console's auto-registrar)
 runs the worker SDK entrypoint (`python -m worker.entrypoints.worker`) as a
@@ -104,11 +121,12 @@ flowchart LR
 
     subgraph MAA["Cloudera Applied AI — externally hosted"]
         TQ["Temporal queue"] ---
-        MWF["Mistral Workflow<br/>once-only-register-loader"]
+        MWF["Mistral Workflows<br/>once-only-register-loader<br/>once-only-eligibility"]
     end
 
     subgraph PLATFORM["Cloudera Data Platform"]
         ICE["Apache Iceberg<br/>nsia_registers tables"]
+        DEC[("nsia_register_decisions<br/>append-only decision log")]
         RANGER["Apache Ranger<br/>field-level policies"]
         NIFI["Cloudera DataFlow (NiFi)<br/>register sync from source systems"]
         OPS["Agent Ops & Metrics<br/>audit sink"]
@@ -117,9 +135,12 @@ flowchart LR
     WF -->|"POST run"| EP
     EP --> TOOLS2["Governed Tool Layer<br/>(unchanged interface)"]
     TOOLS2 -->|"start_register_load<br/>(gated + audited)"| WFC
+    TOOLS2 -->|"decide_application<br/>(waits for terminal state,<br/>returns decision + reasons)"| WFC
+    TOOLS2 -->|"check_workflow_status<br/>(read-only follow-up)"| WFC
     WFC -->|"POST /v1/workflows/.../execute<br/>jdbc_url · JWT · database"| MWF
-    WK -->|"self-registers workflow specs<br/>+ executes runs"| TQ
+    WK -->|"self-registers workflow specs<br/>+ executes runs (activities:<br/>load_registers, decide_application)"| TQ
     MWF -->|"impyla over HTTP (Knox)<br/>idempotent DDL + seed · CDW JWT"| RANGER --> ICE
+    MWF -->|"INSERT determination<br/>(rule-based, versioned)"| DEC
     TOOLS2 --> RANGER
     TOOLS2 --> AUD2["audit.py (schema unchanged)"]
     AUD2 -->|"ONCE_ONLY_OPS_URL"| OPS
