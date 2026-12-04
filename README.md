@@ -80,6 +80,8 @@ EU member states must implement the once-only technical system under the Single 
 
 ## Architecture / Software Components
 
+![Platform split: Cloudera Applied AI (CML) vs Mistral Applied AI](docs/images/platform-split.jpeg)
+
 [comment]: <> (Why: Shows how Cloudera products and supporting services fit together. Helps platform teams validate dependencies and security review scope. Audience: architects, platform engineers, and technical reviewers.)
 
 - **Cloudera AI (CML) Workbench AMP** — hosts the demo console and install sessions in the customer's or SE's workspace.
