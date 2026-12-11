@@ -16,8 +16,8 @@ export type SupportedLocale = (typeof SUPPORTED_LOCALES)[number];
 
 const en = {
   app: {
-    title: "EU Public-Sector Agent Demo Kit",
-    tagline: "The agent reasons, the policy decides, the platform proves it.",
+    title: "Once-Only Principle Demo",
+    tagline: "Ask once — the state shares the rest, under governed consent.",
   },
   tabs: {
     environment: "Environment",
@@ -76,8 +76,8 @@ const en = {
 
 const es = {
   app: {
-    title: "Kit de demostración de agentes para el sector público de la UE",
-    tagline: "El agente razona, la política decide, la plataforma lo demuestra.",
+    title: "Demostración del principio de única solicitud",
+    tagline: "Pregunte una vez: el Estado comparte el resto, con consentimiento supervisado.",
   },
   tabs: {
     environment: "Entorno",
@@ -136,8 +136,8 @@ const es = {
 
 const fr = {
   app: {
-    title: "Kit de démo agentique pour le secteur public de l'UE",
-    tagline: "L'agent raisonne, la politique décide, la plateforme le prouve.",
+    title: "Démonstration du principe « une seule demande »",
+    tagline: "Une seule demande — l'État partage le reste, sous consentement contrôlé.",
   },
   tabs: {
     environment: "Environnement",
@@ -196,8 +196,8 @@ const fr = {
 
 const de = {
   app: {
-    title: "EU-Agenten-Demokit für den öffentlichen Sektor",
-    tagline: "Der Agent denkt nach, die Richtlinie entscheidet, die Plattform weist es nach.",
+    title: "Once-Only-Prinzip Demonstration",
+    tagline: "Einmal fragen — der Staat teilt den Rest, unter kontrollierter Zustimmung.",
   },
   tabs: {
     environment: "Umgebung",
@@ -256,8 +256,8 @@ const de = {
 
 const it = {
   app: {
-    title: "Kit dimostrativo agentico per il settore pubblico UE",
-    tagline: "L'agente ragiona, la politica decide, la piattaforma lo dimostra.",
+    title: "Dimostrazione del principio once-only",
+    tagline: "Chiedi una volta: lo Stato condivide il resto, con consenso controllato.",
   },
   tabs: {
     environment: "Ambiente",
@@ -316,8 +316,8 @@ const it = {
 
 const el = {
   app: {
-    title: "Πακέτο επίδειξης πρακτόρων για τον δημόσιο τομέα της ΕΕ",
-    tagline: "Ο πράκτορας συλλογίζεται, η πολιτική αποφασίζει, η πλατφόρμα το αποδεικνύει.",
+    title: "Επίδειξη της αρχής της μοναδικής υποβολής",
+    tagline: "Ρωτήστε μία φορά — το κράτος μοιράζεται τα υπόλοιπα, με ελεγχόμενη συγκατάθεση.",
   },
   tabs: {
     environment: "Περιβάλλον",

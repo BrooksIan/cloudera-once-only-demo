@@ -18,7 +18,7 @@ const config: ConsoleConfig = {
     port: 0,
     host: "127.0.0.1",
     mistralBaseUrl: "http://127.0.0.1:1", // unreachable
-    demoLibraryName: "Public Sector Use Cases",
+    demoLibraryName: "Once-Only Demo",
   }),
 };
 

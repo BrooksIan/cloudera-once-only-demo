@@ -217,12 +217,32 @@ Rules you MUST follow:
 Answer in clear plain language suitable for showing to an agency officer.""".strip()
 
 
-def run_agent(user_message: str, backend, history: list | None = None) -> dict:
+LANGUAGE_NAMES = {
+    "en": "English",
+    "es": "Spanish",
+    "fr": "French",
+    "de": "German",
+    "it": "Italian",
+    "el": "Greek",
+}
+
+
+def language_directive(locale: str) -> str:
+    """Layer-2 i18n: answer in the requested language. Deterministic tool
+    strings (clause codes, register names) stay in English so legal claims
+    are never re-worded by the model."""
+    name = LANGUAGE_NAMES.get(locale.lower())
+    if not name or name == "English":
+        return ""
+    return f"\n\nWrite your answer in {name}. Keep tool-returned clause codes, register names, and quoted policy text verbatim in English."
+
+
+def run_agent(user_message: str, backend, history: list | None = None, locale: str = "en") -> dict:
     """Run the loop to completion. Returns final text, tool events, messages."""
     registry = load_registry()
     messages = list(history or [])
     if not messages:
-        messages.append({"role": "system", "content": system_prompt()})
+        messages.append({"role": "system", "content": system_prompt() + language_directive(locale)})
     messages.append({"role": "user", "content": user_message})
 
     tool_events: list[dict] = []

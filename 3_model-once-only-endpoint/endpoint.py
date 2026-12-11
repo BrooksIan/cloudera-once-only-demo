@@ -124,10 +124,11 @@ def api_wrapper(request: dict) -> dict:
 
     history = body.get("history") or []
     trace_id = str(body.get("trace_id") or uuid.uuid4())
+    locale = str(body.get("locale") or "en").lower()
     audit.set_trace_id(trace_id)
     try:
         backend = _build_backend()
-        result = run_agent(message, backend, history=history)
+        result = run_agent(message, backend, history=history, locale=locale)
     except Exception as error:  # noqa: BLE001 - errors are responses, not crashes
         audit.log_event({
             "actor": "endpoint", "action": "run", "case_id": CASE_ID,

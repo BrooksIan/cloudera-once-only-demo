@@ -1,5 +1,5 @@
 /**
- * EU Public-Sector Agent Demo Kit — TypeScript console BFF (Fastify).
+ * Once-Only Principle Demo — TypeScript console BFF (Fastify).
  *
  * Thin by design: no business logic lives here. It serves the built React UI,
  * proxies the governed agent model endpoint (action=run contract, unchanged),
@@ -38,7 +38,7 @@ export function loadConfig(overrides: Partial<ConsoleConfig> = {}): ConsoleConfi
     agentEndpointToken: overrides.agentEndpointToken ?? process.env.AGENT_ENDPOINT_TOKEN ?? "",
     mistralBaseUrl: (overrides.mistralBaseUrl ?? process.env.MISTRAL_BASE_URL ?? "https://api.mistral.cloudera-applied-ai.com").replace(/\/+$/, ""),
     mistralApiKey: overrides.mistralApiKey ?? process.env.MISTRAL_API_KEY ?? "",
-    demoLibraryName: overrides.demoLibraryName ?? process.env.DEMO_LIBRARY_NAME ?? "Public Sector Use Cases",
+    demoLibraryName: overrides.demoLibraryName ?? process.env.DEMO_LIBRARY_NAME ?? "Once-Only Demo",
   };
 }
 

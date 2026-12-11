@@ -1,14 +1,16 @@
 # ###########################################################################
 #
 # CLOUDERA APPLIED MACHINE LEARNING PROTOTYPE (AMP)
-# Once-Only Principle Demo - launch the demo console (Streamlit)
-# on the CML application port.
+# Once-Only Principle Demo - launch the demo console on the CML
+# application port.
 #
-# Runs under plain Python or an IPython kernel. The Streamlit console
-# script is NOT invoked directly: depending on how Step 1 installed the
-# packages (user site vs runtime env), the executable may not be on
-# PATH and the app would never bind, surfacing as an application start
-# timeout. `sys.executable -m streamlit` always resolves.
+# Two console implementations:
+#   CONSOLE_MODE=streamlit (default) - legacy Python console (app/demo_console.py)
+#   CONSOLE_MODE=node                - TypeScript console (2_app-demo-console:
+#                                      React SPA + Fastify BFF, Node.js >= 20)
+#
+# Set AGENT_ENDPOINT_URL (the once-only CML model endpoint) to enable the
+# agent console tab; MISTRAL_API_KEY / MISTRAL_BASE_URL power the library tab.
 #
 # ###########################################################################
 
@@ -33,6 +35,23 @@ def _repo_root() -> Path:
 ROOT = _repo_root()
 PORT = os.environ.get("CDSW_APP_PORT", "8080")
 
+if os.environ.get("CONSOLE_MODE") == "node":
+    console_dir = ROOT / "2_app-demo-console"
+    dist = console_dir / "ui" / "dist"
+    if not dist.is_dir():
+        print("ui/dist missing - building...")
+        subprocess.run(["npm", "run", "build"], cwd=console_dir, check=True)
+    print(f"launching node demo console on 127.0.0.1:{PORT} ...")
+    sys.exit(
+        subprocess.run(
+            ["./node_modules/.bin/tsx", "server/index.ts"],
+            cwd=console_dir,
+            env={**os.environ, "PORT": PORT},
+        ).returncode
+    )
+
+# streamlit default: the executable may not be on PATH depending on how Step 0
+# installed the packages, so always resolve through sys.executable -m streamlit.
 cmd = [
     sys.executable, "-m", "streamlit", "run",
     str(ROOT / "app" / "demo_console.py"),
@@ -43,6 +62,5 @@ cmd = [
     "--browser.gatherUsageStats", "false",
 ]
 
-print(f"launching demo console on 127.0.0.1:{PORT} ...")
-result = subprocess.run(cmd, cwd=str(ROOT))
-sys.exit(result.returncode)
+print(f"launching streamlit demo console on 127.0.0.1:{PORT} ...")
+sys.exit(subprocess.run(cmd, cwd=str(ROOT)).returncode)
