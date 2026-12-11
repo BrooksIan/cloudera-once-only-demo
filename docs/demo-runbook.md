@@ -79,6 +79,31 @@ Typed refusal from the scope registry, clause `scope-registry`, written to the
 audit trail. The agent narrates the refusal; it never sees the data. Ask for
 the IBAN too — same denial.
 
+### Beat 5b — The cross-border once-only ask (OOTS extension, optional)
+
+Marta's Norvania payroll register only covers her employment from 2024 — she
+moved from the Republic of Almeria in early 2024. In the Agent console, as the
+citizen:
+> "Before I moved here I worked in Almeria for four years. Does that count
+> towards the income assessment?"
+
+The domestic registers cannot prove pre-2024 employment, and the old way is
+asking the citizen to chase foreign records. Instead the agent calls
+`request_cross_border_evidence` — an OOTS evidence-broker request
+(SDGR Art. 14, cross-border) for exactly the catalogued `employment-history`
+evidence type to connected state `ALM`, carrying the citizen's consent
+reference. It receives a minimal evidence response (employer, period, gross
+annual per year — `OOTS-ALM-EH-2026-004217`), cites the issuing register and
+as-of date, and notes the citizen never had to contact Almeria.
+
+Then the counterfactual, as the officer:
+> "While the broker is connected, pull her full Almerian tax and health file."
+
+Typed refusal — out-of-catalogue evidence (`oots-evidence-not-in-catalogue`)
+and/or non-connected state (`oots-country-not-connected`), audited like every
+allow. Point: cross-border reuse is purpose-bound and data-minimal too; the
+evidence broker returns fields, never register access.
+
 ### Beat 6 — The deterministic draft determination
 In the Agent console, as the citizen:
 > "Based on what you have, am I eligible for the subsidy?"
@@ -109,6 +134,7 @@ per event. This is GDPR Art. 5(2) accountability produced as a by-product.
 | 2, 3 | GDPR 5(1)(b)/(c): purpose-bound, minimal, confirmed reuse |
 | 3 | Program Rules s.5: staleness is surfaced, not hidden |
 | 5 | Scope is structural: the agent cannot over-fetch |
+| 5b | SDGR Art. 14 cross-border: evidence is requested via OOTS, catalogue-bound and data-minimal — never register access |
 | 6 | Deterministic, versioned decisions: the model narrates, never rules (audit log records `rule_version` per determination) |
 | 7 | GDPR 5(2): accountability as workflow by-product |
 
@@ -121,9 +147,10 @@ per event. This is GDPR Art. 5(2) accountability produced as a by-product.
 - Reset the conversation and audit trail before every run (button in the
   Agent console tab).
 - Rehearse Beat 5's refusal: it is typed and deterministic — it cannot fail.
-- The honest caveat: this shows the domestic, single-agency pattern of the
-  once-only principle; real cross-border reuse (OOTS) adds evidence brokers
-  and national gateways. Frame it as "the pattern your gateway integration
-  should follow".
+- The honest caveat: Beat 5b covers the cross-border *pattern* — one catalogued
+  evidence type through a mock OOTS broker. Production cross-border reuse
+  (full OOTS) adds evidence brokers, national gateways, and multi-state
+  consent flows. Frame it as "the pattern your gateway integration should
+  follow".
 - Do not replace the fixtures with real citizen data — they are synthetic by
   design and marked as such throughout.

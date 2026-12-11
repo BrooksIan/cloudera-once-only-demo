@@ -483,3 +483,112 @@ def get_workflow_status(execution_id: str) -> dict:
         "workflow": "once-only-eligibility" if "decision" in result else None,
         "decision": result,
     }
+
+
+# --- Cross-border reuse (OOTS evidence broker, SDGR Art. 14) ------------------
+
+# Mock OOTS evidence broker. Deterministic and synthetic by design; mirrors
+# fixtures/Demo-Fixture-OOTS-Evidence-Broker-Response-ALM.md. In production
+# this is the SDG evidence-broker endpoint behind the national gateway.
+_OOTS_BROKER_RESPONSES = {
+    ("ALM", "employment-history"): {
+        "evidence_id": "OOTS-ALM-EH-2026-004217",
+        "subject": "Marta Keller (case NSIA-CS-2026-0512)",
+        "as_of": "2024-01-15",
+        "fields": {
+            "employer_name": "Almeria Costa Logistics S.L.",
+            "employment_period": "2020-03-02 to 2023-11-30",
+            "gross_annual_eur": {"2020": 21400, "2021": 22800, "2022": 24100, "2023": 18750},
+        },
+    },
+}
+
+
+def request_cross_border_evidence(
+    case_id: str,
+    evidence_type: str,
+    country_code: str,
+    reason: str,
+    consent_reference: str | None = None,
+    oots_config: dict | None = None,
+) -> dict:
+    """Request ONE catalogued evidence type from another member state via the
+    OOTS evidence-broker pattern (cross-border once-only).
+
+    Scope rules, enforced here and never in the prompt:
+    - only CONNECTED member states may be contacted (registry oots.connected_countries);
+    - only CATALOGUED evidence types may be requested (registry oots.evidence_types);
+    - a citizen consent reference is required for the transfer;
+    - the broker returns exactly the catalogued minimal fields — never register
+      access, never whole files.
+    """
+    from .registry import load_oots_config
+
+    oots = oots_config if oots_config is not None else load_oots_config()
+    connected = {c.get("code"): c for c in oots.get("connected_countries", [])}
+    catalogue = oots.get("evidence_types", {})
+    evidence_type = (evidence_type or "").strip()
+    country_code = (country_code or "").strip().upper()
+
+    def _denied(clause: str, why: str) -> dict:
+        audit.log_event({
+            "actor": "case-agent", "action": "tool.request_cross_border_evidence",
+            "case_id": case_id, "fields_requested": [evidence_type],
+            "fields_returned": [], "outcome": "denied", "clause": clause,
+            "country": country_code, "oots_version": str(oots.get("version", "unknown")),
+        })
+        return {"status": "denied", "clause": clause, "reason": why}
+
+    country = connected.get(country_code)
+    if country is None:
+        return _denied(
+            "oots-country-not-connected",
+            f"{country_code or '(empty)'} is not a connected member state in the OOTS network",
+        )
+    spec = catalogue.get(evidence_type)
+    if spec is None:
+        return _denied(
+            "oots-evidence-not-in-catalogue",
+            f"evidence type {evidence_type!r} is not in the cross-border evidence catalogue",
+        )
+    if not (consent_reference or "").strip():
+        return _denied(
+            "oots-consent-required",
+            "a citizen consent reference is required for any cross-border evidence transfer",
+        )
+
+    broker = _OOTS_BROKER_RESPONSES.get((country["code"], evidence_type))
+    if broker is None:
+        return _denied(
+            "oots-evidence-unavailable",
+            f"the {country.get('name', country_code)} evidence broker returned no "
+            f"evidence for {evidence_type!r}",
+        )
+
+    values = {f: broker["fields"][f] for f in spec.get("fields", []) if f in broker["fields"]}
+    payload = {
+        "status": "ok",
+        "evidence_id": broker["evidence_id"],
+        "evidence_type": evidence_type,
+        "country": {"code": country["code"], "name": country.get("name", country["code"])},
+        "issuing_register": spec.get("issuing_register", ""),
+        "subject": broker["subject"],
+        "as_of": broker["as_of"],
+        "fields_returned": sorted(values),
+        "values": values,
+        "consent_reference": consent_reference,
+        "reason": reason,
+        "purpose_tag": spec.get("purpose_tag", ""),
+        "note": ("Evidence response only — the agent received exactly the catalogued "
+                 "minimal fields and no access to the issuing register."),
+    }
+    audit.log_event({
+        "actor": "case-agent", "action": "tool.request_cross_border_evidence",
+        "case_id": case_id, "fields_requested": [evidence_type],
+        "fields_returned": payload["fields_returned"], "outcome": "ok",
+        "clause": None, "country": country["code"],
+        "evidence_id": broker["evidence_id"],
+        "consent_reference": consent_reference,
+        "oots_version": str(oots.get("version", "unknown")),
+    })
+    return payload

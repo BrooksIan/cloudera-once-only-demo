@@ -564,3 +564,101 @@ class TestEligibilityRules:
         assert _parse_income("EUR 1,150") == 1150
         assert _parse_income("") is None
         assert _parse_income("none") is None
+
+
+# --- Cross-border OOTS evidence broker (Beat 5b) -------------------------------
+
+OOTS_OK_CONFIG = {
+    "version": "test",
+    "connected_countries": [{"code": "ALM", "name": "Republic of Almeria"}],
+    "evidence_types": {
+        "employment-history": {
+            "description": "Verified employment history",
+            "issuing_register": "Almeria Social Security Employment Register",
+            "purpose_tag": "childcare-subsidy-application",
+            "fields": ["employer_name", "employment_period", "gross_annual_eur"],
+        },
+    },
+}
+
+
+def _oots_audit(tmp_path, monkeypatch):
+    """Point the audit trail at a temp file and return it for assertions."""
+    log_path = tmp_path / "audit-oots.jsonl"
+    monkeypatch.setenv("ONCE_ONLY_AUDIT_PATH", str(log_path))
+    return log_path
+
+
+def test_oots_ok_returns_only_catalogued_fields(tmp_path, monkeypatch):
+    _oots_audit(tmp_path, monkeypatch)
+    payload = tools_core.request_cross_border_evidence(
+        "NSIA-CS-2026-0512", "employment-history", "ALM",
+        "pre-2024 employment verification", "NSIA-CONS-2026-0512-OOTS",
+        oots_config=OOTS_OK_CONFIG,
+    )
+    assert payload["status"] == "ok"
+    assert payload["evidence_id"] == "OOTS-ALM-EH-2026-004217"
+    assert payload["fields_returned"] == ["employer_name", "employment_period", "gross_annual_eur"]
+    assert set(payload["values"]) == set(payload["fields_returned"])
+    assert payload["country"]["code"] == "ALM"
+    assert "no access to the issuing register" in payload["note"]
+
+
+def test_oots_unconnected_country_refused(tmp_path, monkeypatch):
+    _oots_audit(tmp_path, monkeypatch)
+    payload = tools_core.request_cross_border_evidence(
+        "NSIA-CS-2026-0512", "employment-history", "XYZ",
+        "why not", "NSIA-CONS-2026-0512-OOTS", oots_config=OOTS_OK_CONFIG,
+    )
+    assert payload["status"] == "denied"
+    assert payload["clause"] == "oots-country-not-connected"
+
+
+def test_oots_out_of_catalogue_evidence_refused(tmp_path, monkeypatch):
+    _oots_audit(tmp_path, monkeypatch)
+    # tax records are a denied domain at home AND absent from the catalogue
+    payload = tools_core.request_cross_border_evidence(
+        "NSIA-CS-2026-0512", "full-tax-file", "ALM",
+        "officer asks for everything", "NSIA-CONS-2026-0512-OOTS",
+        oots_config=OOTS_OK_CONFIG,
+    )
+    assert payload["status"] == "denied"
+    assert payload["clause"] == "oots-evidence-not-in-catalogue"
+
+
+def test_oots_missing_consent_refused(tmp_path, monkeypatch):
+    _oots_audit(tmp_path, monkeypatch)
+    payload = tools_core.request_cross_border_evidence(
+        "NSIA-CS-2026-0512", "employment-history", "ALM",
+        "no consent on file", consent_reference=None, oots_config=OOTS_OK_CONFIG,
+    )
+    assert payload["status"] == "denied"
+    assert payload["clause"] == "oots-consent-required"
+
+
+def test_oots_denials_and_allows_are_audited(tmp_path, monkeypatch):
+    log_path = _oots_audit(tmp_path, monkeypatch)
+    tools_core.request_cross_border_evidence(
+        "NSIA-CS-2026-0512", "employment-history", "XYZ", "x", "consent",
+        oots_config=OOTS_OK_CONFIG,
+    )
+    tools_core.request_cross_border_evidence(
+        "NSIA-CS-2026-0512", "employment-history", "ALM", "y", "NSIA-CONS-2026-0512-OOTS",
+        oots_config=OOTS_OK_CONFIG,
+    )
+    events = [json.loads(line) for line in log_path.read_text().splitlines() if line.strip()]
+    oots_events = [e for e in events if e.get("action") == "tool.request_cross_border_evidence"]
+    assert [e["outcome"] for e in oots_events] == ["denied", "ok"]
+    assert oots_events[1]["evidence_id"] == "OOTS-ALM-EH-2026-004217"
+
+
+def test_oots_tool_is_registered_in_agent_schemas():
+    from once_only.agent import TOOL_SCHEMAS
+    names = {t["function"]["name"] for t in TOOL_SCHEMAS}
+    assert "request_cross_border_evidence" in names
+
+
+def test_oots_catalogue_loads_from_registry():
+    config = registry.load_oots_config()
+    assert "ALM" in {c["code"] for c in config.get("connected_countries", [])}
+    assert "employment-history" in config.get("evidence_types", {})

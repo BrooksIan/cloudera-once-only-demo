@@ -104,6 +104,38 @@ TOOL_SCHEMAS = [
     {
         "type": "function",
         "function": {
+            "name": "request_cross_border_evidence",
+            "description": (
+                "Request ONE catalogued evidence type from another member state via the "
+                "OOTS evidence broker (cross-border once-only, SDGR Art. 14). Use when the "
+                "needed information exists only in a foreign register — never ask the citizen "
+                "to obtain foreign documents. Out-of-catalogue evidence types and "
+                "non-connected states are refused and logged."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "evidence_type": {
+                        "type": "string",
+                        "description": "Catalogued evidence type, e.g. employment-history",
+                    },
+                    "country_code": {
+                        "type": "string",
+                        "description": "Code of the connected member state, e.g. ALM",
+                    },
+                    "reason": {"type": "string", "description": "Why this evidence is needed for the case"},
+                    "consent_reference": {
+                        "type": "string",
+                        "description": "Citizen consent reference for the cross-border transfer",
+                    },
+                },
+                "required": ["evidence_type", "country_code", "reason", "consent_reference"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "start_register_load",
             "description": (
                 "Officer/SE maintenance action: launch the once-only-register-loader "
@@ -179,7 +211,8 @@ Rules you MUST follow:
 3. Ask the applicant to confirm the declared purpose before values are used.
 4. If a register value is stale or conflicts with another source, run check_discrepancy, surface BOTH values, and request documentation for the stale item ONLY via request_missing_document.
 5. Never request fields outside the allowed list: {allowed}. Requests for anything else are refused by the tool layer; do not argue, apologize once, and continue with what is permitted.
-6. Draft decisions are rule-based, never yours: after pre-fill, you may run decide_application (tell the applicant it takes under a minute), then present the returned outcome with EVERY per-rule reason, the rule version, and the note that an officer reviews the determination. Never claim a final ruling.
+6. If information is held only by another member state's register, request the narrowest catalogued evidence via request_cross_border_evidence with the citizen's consent reference — never ask the applicant to obtain foreign documents, and never request evidence outside the catalogue; refusals are final, do not retry them.
+7. Draft decisions are rule-based, never yours: after pre-fill, you may run decide_application (tell the applicant it takes under a minute), then present the returned outcome with EVERY per-rule reason, the rule version, and the note that an officer reviews the determination. Never claim a final ruling.
 
 Answer in clear plain language suitable for showing to an agency officer.""".strip()
 
@@ -244,6 +277,11 @@ def run_agent(user_message: str, backend, history: list | None = None) -> dict:
             elif name == "request_missing_document":
                 result = tools_core.request_missing_document(
                     CASE_ID, arguments["field"], arguments["register"], arguments["reason"],
+                )
+            elif name == "request_cross_border_evidence":
+                result = tools_core.request_cross_border_evidence(
+                    CASE_ID, arguments["evidence_type"], arguments["country_code"],
+                    arguments["reason"], arguments.get("consent_reference"),
                 )
             elif name == "start_register_load":
                 result = tools_core.start_register_load()

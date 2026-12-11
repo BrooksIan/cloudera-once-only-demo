@@ -66,6 +66,17 @@ def load_sql_config() -> dict:
     }
 
 
+@lru_cache(maxsize=1)
+def load_oots_config() -> dict:
+    """Cross-border (OOTS) evidence config: connected states + evidence catalogue.
+
+    Deny-by-default by construction: anything absent from connected_countries
+    or evidence_types is refused by the tool layer.
+    """
+    data = yaml.safe_load(REGISTRY_PATH.read_text())
+    return dict(data.get("oots") or {})
+
+
 def _program_config(registry: Registry, program: str) -> dict:
     config = registry.programs.get(program)
     if config is None:

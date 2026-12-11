@@ -45,3 +45,21 @@ sql:
     Demo-Fixture-NSIA-Register-Payroll.md: nsia_register_payroll
     Demo-Fixture-NSIA-Register-ChildBenefit.md: nsia_register_child_benefit
     Demo-Fixture-NSIA-Case-File-HS-2026-0417.md: nsia_case_file
+
+# Cross-border once-only reuse via the OOTS evidence-broker pattern
+# (SDGR Art. 14, cross-border). The agent NEVER gets register access in
+# another member state: it may request ONLY evidence types catalogued here,
+# from connected states only, and receives exactly the minimal fields each
+# evidence type defines — never whole files. Consent reference required.
+# Enforced in tools/once_only/tools_core.py; see Beat 5b in the runbook.
+oots:
+  version: "2026.1"
+  connected_countries:
+    - code: ALM
+      name: Republic of Almeria
+  evidence_types:
+    employment-history:
+      description: Verified employment history for a named period
+      issuing_register: Almeria Social Security Employment Register
+      purpose_tag: childcare-subsidy-application
+      fields: [employer_name, employment_period, gross_annual_eur]
