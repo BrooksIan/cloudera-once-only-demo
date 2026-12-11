@@ -69,7 +69,7 @@ EU member states must implement the once-only technical system under the Single 
 - **Hosted agent endpoint** — the governed agent is also deployable as a CML model (`3_model-once-only-endpoint/`) with a REST-style contract Agent Studio workflows can call, unchanged from the console experience.
 - **Two-backend design** — Phase 1 reads registers from Mistral Libraries; Phase 2 swaps in HiveServer2/Iceberg/Ranger (`ONCE_ONLY_BACKEND=sql`) with the tool interface unchanged.
 - **Deterministic eligibility decision** — the `once-only-eligibility` Mistral workflow applies fixed, versioned rules (`rule_version`-pinned; never an LLM) to the registers and appends the determination to an append-only Iceberg decision log. The chat tool waits for the workflow's terminal state and hands the full outcome to the agent, so it narrates per-rule reasons in the same reply; a read-only `check_workflow_status` tool covers executions that finish late.
-- **One-command CML deployment** — packaged as a CML Workbench AMP: install deps, verify deployment connectivity, upload fixtures into a Mistral library, launch a Streamlit demo console.
+- **One-command CML deployment** — packaged as a CML Workbench AMP: install deps, verify deployment connectivity, upload fixtures into a Mistral library, launch the demo console (TypeScript by default; Streamlit fallback).
 
 ## Quickstart
 
@@ -89,7 +89,7 @@ EU member states must implement the once-only technical system under the Single 
 3. `uv sync`, then `set -a && source .env && set +a`.
 4. `uv run python 1_session-upload-kit/upload_kit.py` to upload the fixtures into your library.
 5. `uv run streamlit run app/demo_console.py` and open the Agent Console tab.
-6. **Prefer another language?** Launch the TypeScript console instead — `CONSOLE_MODE=node uv run python 2_app-demo-console/launch_app.py` — and pick Español, Français, Deutsch, Italiano, or Ελληνικά in the Agent tab; the agent answers in the same language.
+6. **Prefer another language?** The default console is TypeScript and speaks Español, Français, Deutsch, Italiano, Ελληνικά, and English — pick one in the Agent tab and the agent answers in the same language. Force the legacy Streamlit console with `CONSOLE_MODE=streamlit`.
 7. Run the tests any time with `uv run pytest tests/`.
 
 ## Architecture / Software Components
@@ -101,7 +101,7 @@ EU member states must implement the once-only technical system under the Single 
 - **Cloudera AI (CML) Workbench AMP** — hosts the demo console and install sessions in the customer's or SE's workspace.
 - **Cloudera Applied AI (Mistral serving) — externally hosted** — serves the Mistral model and the Libraries API that backs the register documents in Phase 1, plus the `once-only-register-loader` Mistral workflow that provisions the Iceberg registers (launched by the agent's `start_register_load` tool or the console button).
 - **Governed tool layer** (`tools/once_only/`) — scope registry, typed-refusal tools, discrepancy check, and audit middleware between the model and the data.
-- **Streamlit demo console** — deployment check, library inspector, scope-registry viewer, agent console with tool-event expanders, and audit-trail viewer.
+- **TypeScript demo console** (React SPA + Fastify BFF, six languages) — deployment check, library inspector, scope-registry viewer, agent console with tool-event expanders, and audit-trail viewer. Legacy Streamlit console kept as fallback (`app/demo_console.py`).
 - **Phase 2 targets** — Agent Studio workflow orchestration with Iceberg registers, Ranger policy enforcement, and Cloudera DataFlow (NiFi) register sync behind the same tool interface.
 
 Component and data-flow diagram: [`docs/architecture.md`](docs/architecture.md).
@@ -110,7 +110,7 @@ Component and data-flow diagram: [`docs/architecture.md`](docs/architecture.md).
 flowchart LR
     subgraph AMP["CML Workbench AMP (this repo)"]
         INST["Install sessions<br/>0: deps · 1: fixture upload"]
-        UI["Streamlit Demo Console<br/>agent chat · tool events · audit viewer<br/>large config forms → repo .env"]
+        UI["TypeScript Demo Console<br/>agent chat · tool events · audit viewer<br/>six languages → en es fr de it el"]
         EP["Hosted Agent Endpoint<br/>3_model-once-only-endpoint<br/>health / audit / reset / run"]
         AGENT["Agent Loop<br/>tools/once_only/agent.py"]
         TOOLS["Governed Tool Layer<br/>tools/once_only/tools_core.py"]
@@ -183,9 +183,9 @@ follow-up for runs that finish after the wait budget.
 | `.project-metadata.yaml` | AMP install runbook (runtimes, env vars, tasks) |
 | `0_session-install-deps/` | AMP install session: Python dependencies |
 | `1_session-upload-kit/` | AMP session: connectivity check + fixture upload into the Mistral library |
-| `2_app-demo-console/` | AMP application launcher (Streamlit on the CML app port) |
+| `2_app-demo-console/` | TypeScript demo console (React SPA + Fastify BFF) and the AMP application launcher; auto-selects Node runtime, Streamlit fallback |
 | `3_model-once-only-endpoint/` | AMP model: hosted agent endpoint (health / audit / reset / run actions, trace_id correlation) |
-| `app/` | Demo console source (Streamlit, 5 tabs) |
+| `app/` | Legacy Streamlit console source (fallback mode) |
 | `config/` | Versioned once-only field reuse-scope registry (`reuse_scope.yaml`) |
 | `fixtures/` | Synthetic NSIA demo environment (7 documents with deliberate tensions) |
 | `tools/once_only/` | Governed tool layer: registry, tools, audit, agent loop |

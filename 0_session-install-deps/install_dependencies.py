@@ -19,6 +19,7 @@
 # ###########################################################################
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -127,6 +128,96 @@ def _ensure_wrapt_user_site(pip):
     return result.returncode == 0
 
 
+NODE_VERSION = "v22.14.0"
+
+
+def _node_major(node: str) -> int:
+    try:
+        out = subprocess.run([node, "--version"], capture_output=True, text=True, timeout=15)
+        match = re.match(r"v(\d+)\.", out.stdout.strip())
+        return int(match.group(1)) if match else 0
+    except (OSError, subprocess.TimeoutExpired):
+        return 0
+
+
+def _download_node() -> Path | None:
+    """Download a self-contained Node.js into ROOT/.node (project storage).
+
+    CML engine images are Python-focused; when the image ships no Node >= 20,
+    the TypeScript console cannot run. A tarball extracted into the project
+    directory persists in project storage and is picked up by launch_app.py.
+    """
+    import platform
+    import tarfile
+    import urllib.request
+
+    machine = platform.machine().lower()
+    arch = "arm64" if machine in ("arm64", "aarch64") else "x64"
+    os_name = "darwin" if sys.platform == "darwin" else "linux"
+    stem = f"node-{NODE_VERSION}-{os_name}-{arch}"
+    url = f"https://nodejs.org/dist/{NODE_VERSION}/{stem}.tar.gz"
+    target_root = ROOT / ".node"
+    target_root.mkdir(parents=True, exist_ok=True)
+    archive = target_root / f"{stem}.tar.gz"
+    _tee(f"downloading Node.js {NODE_VERSION} ({os_name}-{arch})...")
+    try:
+        urllib.request.urlretrieve(url, archive)
+    except OSError as error:
+        _tee(f"node download FAILED: {str(error)[:200]}")
+        return None
+    with tarfile.open(archive, "r:gz") as tar:
+        tar.extractall(target_root)
+    archive.unlink()
+    node = target_root / stem / "bin" / "node"
+    return node if node.exists() else None
+
+
+def _ensure_node_console():
+    """Provision the TypeScript demo console (2_app-demo-console).
+
+    Steps: Node.js >= 20 (engine image, else ROOT/.node download) -> npm ci ->
+    ui/dist build. Non-fatal: if provisioning fails, launch_app.py falls back
+    to the Streamlit console with a logged reason. Force with
+    ONCE_ONLY_INSTALL_NODE_CONSOLE=0 to skip.
+    """
+    if os.environ.get("ONCE_ONLY_INSTALL_NODE_CONSOLE") == "0":
+        _tee("TypeScript console provisioning skipped (ONCE_ONLY_INSTALL_NODE_CONSOLE=0).")
+        return
+    console_dir = ROOT / "2_app-demo-console"
+    node = shutil.which("node")
+    if node and _node_major(node) >= 20:
+        _tee(f"node {node} (engine image)")
+    else:
+        provisioned = sorted((ROOT / ".node").glob("node-*/bin/node"))
+        node = str(provisioned[-1]) if provisioned else None
+        if not (node and _node_major(node) >= 20):
+            node = _download_node()
+            if not node:
+                _tee("TypeScript console NOT provisioned: no Node.js >= 20 available. "
+                     "launch_app.py will fall back to Streamlit.")
+                return
+        _tee(f"node {node} (project-local)")
+    node_dir = str(Path(node).resolve().parent)
+    env = {**os.environ, "PATH": f"{node_dir}:{os.environ.get('PATH', '')}"}
+
+    if not (console_dir / "node_modules").is_dir():
+        _tee("installing console dependencies (npm ci)...")
+        if _run(["npm", "ci"], cwd=str(console_dir), env=env).returncode != 0:
+            _tee("npm ci failed - TypeScript console NOT provisioned; launch_app.py falls back to Streamlit.")
+            return
+    else:
+        _tee("console node_modules already present.")
+
+    if not (console_dir / "ui" / "dist").is_dir():
+        _tee("building console UI (vite)...")
+        if _run(["npm", "run", "build"], cwd=str(console_dir), env=env).returncode != 0:
+            _tee("console build failed - TypeScript console NOT provisioned; launch_app.py falls back to Streamlit.")
+            return
+    else:
+        _tee("console ui/dist already built.")
+    _tee("TypeScript console provisioned (default for launch_app.py; set CONSOLE_MODE=streamlit to override).")
+
+
 def main():
     _tee(f"=== Step 1 start - {sys.executable} ({sys.version.split()[0]}) ===")
     if not REQUIREMENTS.is_file():
@@ -136,6 +227,7 @@ def main():
     pip = _pip_prefix()
     if pip and _try(pip, []):
         _ensure_wrapt_user_site(pip)
+        _ensure_node_console()
         _tee("Step 1 complete (runtime environment).")
         return 0
 
@@ -143,6 +235,7 @@ def main():
         _tee("Base-environment install failed - retrying into the user site (--user).")
         if _try(pip, ["--user"]):
             _ensure_wrapt_user_site(pip)
+            _ensure_node_console()
             _tee("Step 1 complete (user site-packages; visible to all project sessions).")
             return 0
 
@@ -151,6 +244,7 @@ def main():
         _tee("Falling back to uv pip.")
         uv_prefix = [uv, "pip", "--python", sys.executable]
         if _try(uv_prefix, []):
+            _ensure_node_console()
             _tee("Step 1 complete (uv).")
             return 0
     else:
