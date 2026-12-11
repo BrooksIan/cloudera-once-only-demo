@@ -24,6 +24,7 @@
 - [Prerequisites](#prerequisites)
 - [Hardware Requirements](#hardware-requirements)
 - [Documentation](#documentation)
+- [Documentation in your language](#documentation-in-your-language)
 - [License](#license)
 
 ## Overview
@@ -213,6 +214,20 @@ follow-up for runs that finish after the wait budget.
 - [Kit template](https://github.com/BrooksIan/cloudera-se-publicsector-kit) — the demo-kit pattern this repo instantiates.
 - [CML AMP packaging conventions](https://github.com/cloudera/CML_Community_AMP_Template) — the template this repo follows.
 - [Cloudera AI documentation](https://docs.cloudera.com/machine-learning/) — workspace, applications, AMP catalog.
+
+## Documentation in your language
+
+[comment]: <> (Why: EU-facing blueprint — SEs and customers work in their own language. Points to translated overview pages without duplicating deployment detail. Audience: non-English-speaking evaluators and delivery teams.)
+
+The demo console and the agent endpoint support six languages (English, Español, Français, Deutsch, Italiano, Ελληνικά). Translated overview pages live under [`docs/languages/`](docs/languages/README.md):
+
+- [Español](docs/languages/demo-overview.es.md)
+- [Français](docs/languages/demo-overview.fr.md)
+- [Deutsch](docs/languages/demo-overview.de.md)
+- [Italiano](docs/languages/demo-overview.it.md)
+- [Ελληνικά](docs/languages/demo-overview.el.md)
+
+English remains the authoritative documentation; the translated pages cover the demo story, use case, key features, quickstart, and how console/answer localization works.
 
 ## License
 
