@@ -2,7 +2,8 @@ name: Once-Only Principle Demo
 description: >-
   Governed-agent demonstration of the EU once-only principle on Cloudera AI:
   field-level reuse scopes enforced in tool code, typed refusals, audit
-  trail, and a Streamlit demo console on a synthetic NSIA environment.
+  trail, and a six-language TypeScript demo console (Streamlit fallback)
+  on a synthetic NSIA environment.
 author: Cloudera
 specification_version: 1.0
 prototype_version: 1.0

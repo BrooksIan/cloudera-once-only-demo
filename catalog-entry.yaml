@@ -38,7 +38,7 @@ entries:
       - mistral
       - sovereignty
       - audit
-      - streamlit
+      - typescript
     git_url: 'https://github.com/BrooksIan/cloudera-once-only-demo'
     is_prototype: true
     is_community: true
