@@ -11,6 +11,18 @@
   <img src="assets/cover.png" alt="Once-Only Principle Demo" width="450" />
 </p>
 
+<p align="center">
+  <strong>Read this page in your language:</strong><br/>
+  <a href="README.md">English</a> ·
+  <a href="docs/languages/demo-overview.es.md">Español</a> ·
+  <a href="docs/languages/demo-overview.fr.md">Français</a> ·
+  <a href="docs/languages/demo-overview.de.md">Deutsch</a> ·
+  <a href="docs/languages/demo-overview.it.md">Italiano</a> ·
+  <a href="docs/languages/demo-overview.el.md">Ελληνικά</a>
+</p>
+
+> **Non-English speaker?** The demo console and the agent both speak your language — pick it in the console's Agent tab, and the agent answers in it. The pages above summarize this demo in your language; this English README remains the complete, authoritative documentation.
+
 ## Table of Contents
 
 - [Overview](#overview)
@@ -77,7 +89,8 @@ EU member states must implement the once-only technical system under the Single 
 3. `uv sync`, then `set -a && source .env && set +a`.
 4. `uv run python 1_session-upload-kit/upload_kit.py` to upload the fixtures into your library.
 5. `uv run streamlit run app/demo_console.py` and open the Agent Console tab.
-6. Run the tests any time with `uv run pytest tests/`.
+6. **Prefer another language?** Launch the TypeScript console instead — `CONSOLE_MODE=node uv run python 2_app-demo-console/launch_app.py` — and pick Español, Français, Deutsch, Italiano, or Ελληνικά in the Agent tab; the agent answers in the same language.
+7. Run the tests any time with `uv run pytest tests/`.
 
 ## Architecture / Software Components
 
