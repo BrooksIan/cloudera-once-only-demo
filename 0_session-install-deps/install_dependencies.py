@@ -201,9 +201,12 @@ def _ensure_node_console():
     env = {**os.environ, "PATH": f"{node_dir}:{os.environ.get('PATH', '')}"}
 
     if not (console_dir / "node_modules").is_dir():
-        _tee("installing console dependencies (npm ci)...")
-        if _run(["npm", "ci"], cwd=str(console_dir), env=env).returncode != 0:
-            _tee("npm ci failed - TypeScript console NOT provisioned; launch_app.py falls back to Streamlit.")
+        # npm ci needs a lockfile; fall back to npm install when only bun.lock
+        # is present (bun-managed checkouts).
+        cmd = ["npm", "ci"] if (console_dir / "package-lock.json").is_file() else ["npm", "install"]
+        _tee(f"installing console dependencies ({'npm ci' if cmd[1] == 'ci' else 'npm install'})...")
+        if _run(cmd, cwd=str(console_dir), env=env).returncode != 0:
+            _tee("console dependency install failed - TypeScript console NOT provisioned; launch_app.py falls back to Streamlit.")
             return
     else:
         _tee("console node_modules already present.")
