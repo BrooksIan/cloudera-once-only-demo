@@ -45,7 +45,7 @@ def _load_env_fallback() -> None:
 
 _load_env_fallback()
 
-DEMO_LIBRARY = os.environ.get("DEMO_LIBRARY_NAME") or "Public Sector Use Cases"
+DEMO_LIBRARY = os.environ.get("DEMO_LIBRARY_NAME") or "Once-Only Demo"
 MODEL = os.environ.get("MISTRAL_MODEL") or "mistral-medium-latest"
 CONFIGURED = bool(os.environ.get("MISTRAL_BASE_URL")) and bool(os.environ.get("MISTRAL_API_KEY"))
 
